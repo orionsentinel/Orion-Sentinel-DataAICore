@@ -301,7 +301,145 @@ automation:
     mode: single
 
   # ─────────────────────────────────────────────────────────────────────────────
-  # RULE 5 — Hold for EV: EV charging → don't discharge battery
+  # RULE 5a — Hold for peak: pre-charge look-ahead → HOLD before expensive hour
+  # ─────────────────────────────────────────────────────────────────────────────
+  - id: battery_hold_for_peak_lookahead
+    alias: "Batterij: HOLD voor aankomend piekuur — bewaar lading"
+    description: >
+      At :45 each hour, looks ahead 1-2 hours into Nord Pool's today price list
+      and switches to HOLD if an expensive hour (top 25%) is coming up.
+      This preserves battery charge accumulated from solar or cheap grid charging
+      so it is available when PEAK_DISCHARGE activates.
+
+      Conditions:
+        - Arbitrage opportunity must be on (spread large enough to justify hold)
+        - Current mode must be SELF_CONSUME or GRID_CHARGE (don't override FORCE/PEAK)
+        - Not currently in an expensive hour (peak_discharge handles that)
+        - Battery SOC >= min_soc + 15% (enough charge to be worth preserving)
+
+      Exit: battery_peak_discharge overrides HOLD when the expensive hour arrives.
+      battery_hold_exit_after_peak returns to SELF_CONSUME if peak passes without discharge.
+    trigger:
+      - platform: time_pattern
+        minutes: "45"
+    condition:
+      - condition: state
+        entity_id: input_boolean.energy_automation_enabled
+        state: "on"
+      - condition: state
+        entity_id: binary_sensor.modbus_available
+        state: "on"
+      - condition: template
+        value_template: "{{ states('sensor.price_freshness_ok') == 'true' }}"
+      - condition: state
+        entity_id: binary_sensor.arbitrage_opportunity
+        state: "on"
+        # Only hold if the spread justifies battery cycling at all.
+      - condition: state
+        entity_id: binary_sensor.is_expensive_hour
+        state: "off"
+        # Already in expensive hour → peak_discharge handles that; don't interfere.
+      - condition: template
+        value_template: >
+          {{ states('input_select.battery_desired_mode') in ['SELF_CONSUME', 'GRID_CHARGE'] }}
+        # Don't override HOLD, FORCE_CHARGE, FORCE_DISCHARGE, or PEAK_DISCHARGE.
+      - condition: template
+        value_template: >
+          {# Check if the next 1 or 2 hours is expensive (top 25% of today's prices). #}
+          {% set prices = state_attr('sensor.nord_pool_nl_current_price', 'today') %}
+          {% if prices and prices | length == 24 %}
+            {% set h = now().hour %}
+            {% set sorted = prices | map('float', 0) | sort | list %}
+            {% set p75_idx = (sorted | length * 0.75) | int %}
+            {% set p75 = sorted[p75_idx] %}
+            {% set next1 = prices[h + 1] | float(0) if h + 1 < 24 else 0 %}
+            {% set next2 = prices[h + 2] | float(0) if h + 2 < 24 else 0 %}
+            {{ next1 >= p75 or next2 >= p75 }}
+          {% else %}
+            false
+          {% endif %}
+      - condition: template
+        value_template: >
+          {# Battery must have enough charge to be worth holding. #}
+          {% set soc = states('sensor.solaredge_b1_state_of_energy') | float(0) %}
+          {% set min_soc = states('input_number.battery_min_soc') | float(20) %}
+          {{ soc >= min_soc + 15 }}
+    action:
+      - service: input_select.select_option
+        target:
+          entity_id: input_select.battery_desired_mode
+        data:
+          option: "HOLD"
+      - service: input_text.set_value
+        target:
+          entity_id: input_text.battery_last_action
+        data:
+          value: >
+            {{ now().strftime('%H:%M') }} HOLD: piekuur verwacht om
+            {%- set h = now().hour %}
+            {%- set prices = state_attr('sensor.nord_pool_nl_current_price', 'today') %}
+            {%- if prices and prices | length == 24 %}
+              {%- set sorted = prices | map('float', 0) | sort | list %}
+              {%- set p75_idx = (sorted | length * 0.75) | int %}
+              {%- set p75 = sorted[p75_idx] %}
+              {%- if prices[h + 1] | float(0) >= p75 %} {{ h + 1 }}:00
+              {%- else %} {{ h + 2 }}:00
+              {%- endif %}
+            {%- endif %} — SoC {{ states('sensor.solaredge_b1_state_of_energy') | float(0) | round(0) }}%
+    mode: single
+
+  - id: battery_hold_exit_after_peak
+    alias: "Batterij: exit HOLD na piekuur"
+    description: >
+      Returns to SELF_CONSUME when an expensive hour ends and battery is still in HOLD.
+      This handles the case where PEAK_DISCHARGE didn't activate (e.g. SOC was too low
+      or arbitrage guard turned off) — without this the auto-HOLD would persist indefinitely.
+
+      Safety: does NOT exit HOLD if another expensive hour is coming in the next 2 hours
+      (looks ahead to avoid cycling HOLD on/off between back-to-back peak hours).
+      Does NOT fire if mode has been changed to anything other than HOLD.
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.is_expensive_hour
+        to: "off"
+    condition:
+      - condition: state
+        entity_id: input_boolean.energy_automation_enabled
+        state: "on"
+      - condition: state
+        entity_id: input_select.battery_desired_mode
+        state: "HOLD"
+      - condition: template
+        value_template: >
+          {# Stay in HOLD if another expensive hour is coming in the next 2 hours. #}
+          {% set prices = state_attr('sensor.nord_pool_nl_current_price', 'today') %}
+          {% if prices and prices | length == 24 %}
+            {% set h = now().hour %}
+            {% set sorted = prices | map('float', 0) | sort | list %}
+            {% set p75_idx = (sorted | length * 0.75) | int %}
+            {% set p75 = sorted[p75_idx] %}
+            {% set next1 = prices[h + 1] | float(0) if h + 1 < 24 else 0 %}
+            {% set next2 = prices[h + 2] | float(0) if h + 2 < 24 else 0 %}
+            {{ not (next1 >= p75 or next2 >= p75) }}
+          {% else %}
+            true
+          {% endif %}
+    action:
+      - service: input_select.select_option
+        target:
+          entity_id: input_select.battery_desired_mode
+        data:
+          option: "SELF_CONSUME"
+      - service: input_text.set_value
+        target:
+          entity_id: input_text.battery_last_action
+        data:
+          value: >
+            {{ now().strftime('%H:%M') }} → SELF_CONSUME: piekuur voorbij, HOLD vrijgegeven
+    mode: single
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # RULE 5b — Hold for EV: EV charging → don't discharge battery
   # ─────────────────────────────────────────────────────────────────────────────
   - id: battery_hold_for_ev_charging
     alias: "Batterij: HOLD tijdens EV laden"
