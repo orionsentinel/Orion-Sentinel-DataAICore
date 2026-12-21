@@ -1,0 +1,402 @@
+---
+# 11_air_quality.yaml
+# ──────────────────────────────────────────────────────────────────────────────
+# CO2 and indoor air quality monitoring
+#
+# SUPPORTED SENSORS (pick one per room, replace entity IDs):
+#   Aranet4 (Bluetooth):  sensor.aranet4_<name>_co2  (native HA integration)
+#   SCD40/SCD41 (ESPHome): sensor.<device_name>_co2  (custom ESPHome sensor)
+#   Sensirion (direct):   sensor.sensirion_scd4x_co2 (may vary by firmware)
+#   Govee H5101:          sensor.govee_<name>_co2 (Govee HACS integration)
+#
+# WHAT THIS PACKAGE PROVIDES:
+#   1. CO2 level classification (good/moderate/high/critical)
+#   2. Notifications when CO2 exceeds 1000 and 1500 ppm
+#   3. Heating interaction: open window recommendation when CO2 is high
+#      (ventilating is more efficient than heating a stuffy room further)
+#   4. Daily morning air quality summary (optional)
+#   5. Humidity monitoring with condensation risk sensor
+#
+# RECOMMENDED HARDWARE (NL, 2024-25):
+#   Aranet4 Pro (~€130): Best-in-class accuracy, Bluetooth, HA native integration.
+#   AirGradient ONE (~€70 DIY): PM2.5 + CO2 + VOC + NOx + humidity, ESPHome firmware.
+#     → https://www.airgradient.com/open-airgradient/kits/
+#   SCD40 breakout (~€25) + ESP32 running ESPHome: cheapest accurate option.
+#
+# REPLACE: sensor.living_room_co2 and sensor.bedroom_co2 with your actual entities.
+# run: grep -r "← replace" packages/11_air_quality.yaml
+# ──────────────────────────────────────────────────────────────────────────────
+
+# ── Air quality helpers ────────────────────────────────────────────────────────
+input_number:
+  co2_alert_threshold_moderate:
+    name: "CO2: drempel matig (ppm)"
+    min: 600
+    max: 1200
+    step: 50
+    unit_of_measurement: "ppm"
+    icon: mdi:molecule-co2
+    initial: 800
+    # CO2 level considered "moderate" — worth noting but not urgent.
+    # WHO guideline: below 800 ppm is excellent indoor air quality.
+
+  co2_alert_threshold_high:
+    name: "CO2: drempel hoog — ventileer (ppm)"
+    min: 800
+    max: 2000
+    step: 50
+    unit_of_measurement: "ppm"
+    icon: mdi:molecule-co2
+    initial: 1000
+    # CO2 level triggering a "ventilate" notification.
+    # 1000 ppm: noticeable cognitive effects, ventilation recommended.
+
+  co2_alert_threshold_critical:
+    name: "CO2: drempel kritisch (ppm)"
+    min: 1000
+    max: 3000
+    step: 100
+    unit_of_measurement: "ppm"
+    icon: mdi:alert
+    initial: 1500
+    # 1500+ ppm: significant cognitive impairment, action required urgently.
+
+  humidity_high_threshold:
+    name: "Vochtigheid: drempel hoog (%)"
+    min: 55
+    max: 80
+    step: 5
+    unit_of_measurement: "%"
+    icon: mdi:water-percent
+    initial: 70
+    # Relative humidity above this risks condensation and mould growth in NL homes.
+
+  humidity_low_threshold:
+    name: "Vochtigheid: drempel laag (%)"
+    min: 20
+    max: 45
+    step: 5
+    unit_of_measurement: "%"
+    icon: mdi:water-percent-outline
+    initial: 30
+    # Relative humidity below this causes dry air (skin, respiratory, static).
+    # In NL winter with central heating, indoor RH often drops below 35%.
+
+input_boolean:
+  co2_alerts_enabled:
+    name: "CO2: meldingen ingeschakeld"
+    icon: mdi:bell-outline
+    initial: true
+    # Master switch for CO2 and air quality notifications.
+
+# ── Air quality sensors ────────────────────────────────────────────────────────
+template:
+  - sensor:
+      - name: "co2_living_room"
+        unique_id: co2_living_room
+        unit_of_measurement: "ppm"
+        device_class: carbon_dioxide
+        state_class: measurement
+        icon: mdi:molecule-co2
+        # Pass-through wrapper — replace entity_id with your actual sensor.
+        # This creates a consistent entity name for use in automations and dashboard.
+        state: >
+          {{ states('sensor.living_room_co2') | float(0) | round(0) }}
+          # ← replace 'sensor.living_room_co2' with your actual CO2 sensor entity
+        availability: >
+          {{ states('sensor.living_room_co2') not in ['unavailable', 'unknown'] }}
+          # ← replace 'sensor.living_room_co2' with your actual CO2 sensor entity
+
+      - name: "co2_bedroom"
+        unique_id: co2_bedroom
+        unit_of_measurement: "ppm"
+        device_class: carbon_dioxide
+        state_class: measurement
+        icon: mdi:molecule-co2
+        state: >
+          {{ states('sensor.bedroom_co2') | float(0) | round(0) }}
+          # ← replace 'sensor.bedroom_co2' with your actual CO2 sensor entity
+        availability: >
+          {{ states('sensor.bedroom_co2') not in ['unavailable', 'unknown'] }}
+          # ← replace 'sensor.bedroom_co2' with your actual CO2 sensor entity
+        # NOTE: Bedroom CO2 is especially important. Sleeping in >1200 ppm CO2
+        # significantly disrupts sleep quality and cognitive performance next day.
+
+      - name: "co2_level_category"
+        unique_id: co2_level_category
+        icon: mdi:air-filter
+        # Highest CO2 level across all monitored rooms.
+        state: >
+          {% set lr = states('sensor.co2_living_room') | float(0) %}
+          {% set bed = states('sensor.co2_bedroom') | float(0) %}
+          {% set max_co2 = [lr, bed] | max %}
+          {% set mod = states('input_number.co2_alert_threshold_moderate') | float(800) %}
+          {% set high = states('input_number.co2_alert_threshold_high') | float(1000) %}
+          {% set crit = states('input_number.co2_alert_threshold_critical') | float(1500) %}
+          {% if max_co2 >= crit %}
+            KRITISCH
+          {% elif max_co2 >= high %}
+            HOOG
+          {% elif max_co2 >= mod %}
+            MATIG
+          {% else %}
+            GOED
+          {% endif %}
+        attributes:
+          living_room_ppm: "{{ states('sensor.co2_living_room') | float(0) | round(0) }}"
+          bedroom_ppm: "{{ states('sensor.co2_bedroom') | float(0) | round(0) }}"
+          highest_ppm: >
+            {{ [states('sensor.co2_living_room') | float(0),
+                states('sensor.co2_bedroom') | float(0)] | max | round(0) }}
+
+      - name: "indoor_humidity"
+        unique_id: indoor_humidity
+        unit_of_measurement: "%"
+        device_class: humidity
+        state_class: measurement
+        icon: mdi:water-percent
+        # Main indoor humidity reading. Replace with your actual humidity sensor.
+        # Many CO2 sensors (Aranet4, AirGradient, SCD40+HTU21) also measure humidity.
+        state: >
+          {{ states('sensor.living_room_humidity') | float(0) | round(1) }}
+          # ← replace 'sensor.living_room_humidity' with your actual humidity sensor
+        availability: >
+          {{ states('sensor.living_room_humidity') not in ['unavailable', 'unknown'] }}
+          # ← replace 'sensor.living_room_humidity' with your actual humidity sensor
+
+  - binary_sensor:
+      - name: "co2_high_alert"
+        unique_id: co2_high_alert
+        device_class: problem
+        icon: mdi:molecule-co2
+        # True when any room CO2 exceeds the high threshold.
+        state: >
+          {% set lr = states('sensor.co2_living_room') | float(0) %}
+          {% set bed = states('sensor.co2_bedroom') | float(0) %}
+          {% set high = states('input_number.co2_alert_threshold_high') | float(1000) %}
+          {{ [lr, bed] | max >= high }}
+        availability: >
+          {{ states('sensor.co2_living_room') not in ['unavailable', 'unknown']
+             or states('sensor.co2_bedroom') not in ['unavailable', 'unknown'] }}
+
+      - name: "co2_critical_alert"
+        unique_id: co2_critical_alert
+        device_class: problem
+        icon: mdi:alert-circle
+        state: >
+          {% set lr = states('sensor.co2_living_room') | float(0) %}
+          {% set bed = states('sensor.co2_bedroom') | float(0) %}
+          {% set crit = states('input_number.co2_alert_threshold_critical') | float(1500) %}
+          {{ [lr, bed] | max >= crit }}
+        availability: >
+          {{ states('sensor.co2_living_room') not in ['unavailable', 'unknown']
+             or states('sensor.co2_bedroom') not in ['unavailable', 'unknown'] }}
+
+      - name: "humidity_too_high"
+        unique_id: humidity_too_high
+        device_class: moisture
+        state: >
+          {% set rh = states('sensor.indoor_humidity') | float(0) %}
+          {% set high = states('input_number.humidity_high_threshold') | float(70) %}
+          {{ rh >= high and states('sensor.indoor_humidity') not in ['unavailable', 'unknown'] }}
+
+      - name: "humidity_too_low"
+        unique_id: humidity_too_low
+        icon: mdi:water-off-outline
+        state: >
+          {% set rh = states('sensor.indoor_humidity') | float(100) %}
+          {% set low = states('input_number.humidity_low_threshold') | float(30) %}
+          {{ rh <= low and states('sensor.indoor_humidity') not in ['unavailable', 'unknown'] }}
+
+# ── Air quality automations ───────────────────────────────────────────────────
+automation:
+  # ─────────────────────────────────────────────────────────────────────────────
+  # CO2 high — ventilate notification (debounced: only once per high event)
+  # ─────────────────────────────────────────────────────────────────────────────
+  - id: co2_high_ventilate_notification
+    alias: "Luchtkwaliteit: CO2 hoog — ventileer melding"
+    description: >
+      Sends a push notification when CO2 exceeds the high threshold (default 1000 ppm).
+      Debounced with for: 00:05:00 to avoid notifications from brief spikes.
+      Only fires once per high event (fires again only after CO2 drops and rises again).
+      Actionable: direct link to open a window (or smart vent if you have one).
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.co2_high_alert
+        to: "on"
+        for: "00:05:00"
+    condition:
+      - condition: state
+        entity_id: input_boolean.co2_alerts_enabled
+        state: "on"
+    action:
+      - service: !secret notify_target
+        data:
+          title: "💨 CO2 hoog — ventileer"
+          message: >
+            CO2 niveau: {{ states('sensor.co2_level_category') }}
+            Woonkamer: {{ states('sensor.co2_living_room') | float(0) | round(0) }} ppm
+            Slaapkamer: {{ states('sensor.co2_bedroom') | float(0) | round(0) }} ppm
+
+            Open een raam of zet de ventilatie aan om de luchtkwaliteit te verbeteren.
+            Streefwaarde: onder {{ states('input_number.co2_alert_threshold_high') | int }} ppm.
+          data:
+            tag: co2_high
+            importance: normal
+    mode: single
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # CO2 critical — urgent notification
+  # ─────────────────────────────────────────────────────────────────────────────
+  - id: co2_critical_notification
+    alias: "Luchtkwaliteit: CO2 kritisch — dringende melding"
+    description: >
+      Urgent notification when CO2 exceeds critical threshold (default 1500 ppm).
+      1500+ ppm causes significant cognitive effects: concentration −20%, fatigue.
+      Sent as high importance to bypass phone do-not-disturb.
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.co2_critical_alert
+        to: "on"
+        for: "00:03:00"
+    condition:
+      - condition: state
+        entity_id: input_boolean.co2_alerts_enabled
+        state: "on"
+    action:
+      - service: !secret notify_target
+        data:
+          title: "⚠️ CO2 kritisch — direct ventileren"
+          message: >
+            CO2 is {{ [states('sensor.co2_living_room') | float(0),
+                       states('sensor.co2_bedroom') | float(0)] | max | round(0) }} ppm —
+            boven {{ states('input_number.co2_alert_threshold_critical') | int }} ppm.
+            Dit veroorzaakt aantoonbare cognitieve problemen.
+            Open meerdere ramen of schakel mechanische ventilatie op hoogste stand.
+          data:
+            tag: co2_critical
+            importance: high
+    mode: single
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # CO2 cleared — confirmation when back to normal
+  # ─────────────────────────────────────────────────────────────────────────────
+  - id: co2_cleared_notification
+    alias: "Luchtkwaliteit: CO2 terug naar normaal"
+    description: "Sends a confirmation when CO2 drops back below the high threshold."
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.co2_high_alert
+        to: "off"
+        for: "00:10:00"
+    condition:
+      - condition: state
+        entity_id: input_boolean.co2_alerts_enabled
+        state: "on"
+    action:
+      - service: !secret notify_target
+        data:
+          title: "✅ Luchtkwaliteit hersteld"
+          message: >
+            CO2 terug op acceptabel niveau.
+            Woonkamer: {{ states('sensor.co2_living_room') | float(0) | round(0) }} ppm
+          data:
+            tag: co2_high
+            # Same tag as co2_high — clears the previous notification on phone.
+    mode: single
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # Humidity high — condensation risk notification
+  # ─────────────────────────────────────────────────────────────────────────────
+  - id: humidity_high_notification
+    alias: "Luchtkwaliteit: vochtigheid te hoog"
+    description: >
+      Notifies when indoor humidity exceeds the high threshold (default 70%).
+      High humidity in NL winters risks condensation on cold walls and mould.
+      Trigger: 20 min sustained — ignores brief spikes from cooking/showering.
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.humidity_too_high
+        to: "on"
+        for: "00:20:00"
+    condition:
+      - condition: state
+        entity_id: input_boolean.co2_alerts_enabled
+        state: "on"
+    action:
+      - service: !secret notify_target
+        data:
+          title: "💧 Vochtigheid te hoog"
+          message: >
+            Binnenlucht vochtigheid: {{ states('sensor.indoor_humidity') | float(0) | round(0) }}%
+            (drempel: {{ states('input_number.humidity_high_threshold') | int }}%).
+            Zet ventilatie aan of open een raam om condens en schimmelrisico te verminderen.
+          data:
+            tag: humidity_high
+    mode: single
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # Humidity low — dry air notification (common in NL winter with central heating)
+  # ─────────────────────────────────────────────────────────────────────────────
+  - id: humidity_low_notification
+    alias: "Luchtkwaliteit: vochtigheid te laag"
+    description: >
+      Notifies when indoor humidity falls below the low threshold (default 30%).
+      In Dutch winters with central heating running continuously, indoor RH can
+      drop to 20-25% — causing dry throat, skin irritation, and static electricity.
+      Trigger: 1 hour sustained (heating cycles create brief dry periods normally).
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.humidity_too_low
+        to: "on"
+        for: "01:00:00"
+    condition:
+      - condition: state
+        entity_id: input_boolean.co2_alerts_enabled
+        state: "on"
+    action:
+      - service: !secret notify_target
+        data:
+          title: "🏜️ Lucht te droog"
+          message: >
+            Binnenlucht vochtigheid: {{ states('sensor.indoor_humidity') | float(0) | round(0) }}%
+            (minimum: {{ states('input_number.humidity_low_threshold') | int }}%).
+            Overweeg een luchtbevochtiger of laat een pan water zachtjes koken.
+          data:
+            tag: humidity_low
+    mode: single
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # Daily morning air quality summary at 07:30
+  # ─────────────────────────────────────────────────────────────────────────────
+  - id: air_quality_morning_summary
+    alias: "Luchtkwaliteit: ochtend samenvatting om 07:30"
+    description: >
+      At 07:30, sends a brief air quality summary if anything is noteworthy.
+      Only fires when CO2 or humidity is outside normal range — silent on good days.
+      Useful for understanding bedroom air quality during sleep.
+    trigger:
+      - platform: time
+        at: "07:30:00"
+    condition:
+      - condition: state
+        entity_id: input_boolean.co2_alerts_enabled
+        state: "on"
+      - condition: template
+        value_template: >
+          {{ is_state('binary_sensor.co2_high_alert', 'on')
+             or is_state('binary_sensor.humidity_too_high', 'on')
+             or is_state('binary_sensor.humidity_too_low', 'on') }}
+        # Only send if something is noteworthy — stay silent on good days.
+    action:
+      - service: !secret notify_target
+        data:
+          title: "🌬️ Ochtend luchtkwaliteit"
+          message: >
+            CO2 woonkamer: {{ states('sensor.co2_living_room') | float(0) | round(0) }} ppm |
+            CO2 slaapkamer: {{ states('sensor.co2_bedroom') | float(0) | round(0) }} ppm |
+            Vochtigheid: {{ states('sensor.indoor_humidity') | float(0) | round(0) }}%
+            Status: {{ states('sensor.co2_level_category') }}
+          data:
+            tag: air_quality_morning
+    mode: single

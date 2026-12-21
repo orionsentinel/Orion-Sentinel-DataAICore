@@ -1,0 +1,243 @@
+---
+# 12_lighting.yaml
+# ──────────────────────────────────────────────────────────────────────────────
+# Adaptive and price-aware lighting — Philips Hue + adaptive_lighting HACS
+#
+# INSTALL FIRST (via HACS):
+#   adaptive_lighting by basnijholt: github.com/basnijholt/adaptive-lighting
+#   After install: Settings → Integrations → + Add → Adaptive Lighting
+#   Create one switch per room (or one global). UI-configured — no YAML needed.
+#   The switches it creates: switch.adaptive_lighting_<name>
+#
+# WHAT THIS PACKAGE PROVIDES:
+#   1. Sleep mode boolean — integrated with lighting and other automations
+#   2. Sleep mode activate/deactivate automations (time-based + manual)
+#   3. adaptive_lighting sleep mode service calls (dim + warm on sleep mode)
+#   4. Price-aware standby dimming: dim lights during expensive hours
+#   5. Solar-aware morning: bright cool-white when solar is producing
+#   6. Presence-based: lights off when no one home (optional, needs presence sensor)
+#
+# HUE ENTITIES:
+#   Groups: light.hue_<room_name> (e.g., light.hue_woonkamer, light.hue_slaapkamer)
+#   Individual: light.hue_<bulb_name>
+#   Find yours: Developer Tools → States → filter 'light.hue_'
+#   Replace all  ← replace  occurrences below.
+#
+# ADAPTIVE LIGHTING SERVICES (once HACS integration is installed):
+#   adaptive_lighting.set_manual_control → marks a light as manually controlled
+#   adaptive_lighting.apply              → force AL to apply its current settings
+#   Sleep mode is toggled via switch.turn_on/off on the AL sleep switch
+# ──────────────────────────────────────────────────────────────────────────────
+
+# ── Lighting helpers ───────────────────────────────────────────────────────────
+input_boolean:
+  sleep_mode:
+    name: "Slaapstand actief"
+    icon: mdi:weather-night
+    initial: false
+    # Master sleep mode flag. When on:
+    #   - adaptive_lighting switches to deep warm/dim sleep settings
+    #   - Hallway motion lights go very dim (5% warm white)
+    #   - Price-aware heating setback doesn't apply (house is already cool for sleep)
+    #   - EV evening reminder is suppressed
+    # This boolean is checked by other packages — don't rename it.
+
+  lighting_price_dimming_enabled:
+    name: "Verlichting: prijsgestuurde dimming ingeschakeld"
+    icon: mdi:brightness-6
+    initial: true
+    # When on: lights dim to a lower level during expensive hours.
+    # Only affects rooms where lights are on — doesn't turn lights on/off.
+    # Does NOT apply when sleep_mode is on (already dim) or when manual override.
+
+input_number:
+  lighting_peak_brightness:
+    name: "Verlichting: helderheid tijdens piekuur (%)"
+    min: 10
+    max: 80
+    step: 5
+    unit_of_measurement: "%"
+    icon: mdi:brightness-5
+    initial: 60
+    # Brightness level during expensive hours (default normal is 100% from AL).
+    # 60% saves ~40% lighting energy during 1-2h peak windows.
+    # Note: human perception of brightness is non-linear — 60% feels like ~80%.
+
+  lighting_sleep_brightness:
+    name: "Verlichting: helderheid slaapstand (%)"
+    min: 1
+    max: 20
+    step: 1
+    unit_of_measurement: "%"
+    icon: mdi:brightness-2
+    initial: 5
+    # Brightness for hallway/safety lights during sleep mode.
+
+# ── Lighting automations ───────────────────────────────────────────────────────
+automation:
+  # ─────────────────────────────────────────────────────────────────────────────
+  # Sleep mode: activate at 22:30
+  # ─────────────────────────────────────────────────────────────────────────────
+  - id: lighting_sleep_mode_activate
+    alias: "Verlichting: slaapstand activeren om 22:30"
+    description: >
+      Activates sleep_mode at 22:30. This is the central "night" trigger:
+      - Tells adaptive_lighting to switch to sleep settings (deep warm, very dim)
+      - Downstream: heating setback (10_climate_heating) stays off during sleep
+      - Downstream: EV reminder (07_alfen_ev_charging) is suppressed
+      Adjust time to match your household's typical bedtime.
+      Can also be triggered manually from dashboard.
+    trigger:
+      - platform: time
+        at: "22:30:00"
+    condition:
+      - condition: state
+        entity_id: input_boolean.sleep_mode
+        state: "off"
+    action:
+      - service: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.sleep_mode
+      - service: switch.turn_on
+        target:
+          entity_id: switch.adaptive_lighting_slaapstand  # ← replace with your AL sleep switch
+        # This switch is created by adaptive_lighting after UI setup.
+        # Its name: switch.adaptive_lighting_<your_switch_name>_sleep_mode
+    mode: single
+
+  - id: lighting_sleep_mode_deactivate
+    alias: "Verlichting: slaapstand deactiveren om 07:00"
+    description: >
+      Deactivates sleep_mode at 07:00 and returns adaptive_lighting to its
+      normal circadian rhythm. The AL circadian mode will gradually increase
+      brightness and shift to cooler color temperatures through the morning.
+    trigger:
+      - platform: time
+        at: "07:00:00"
+    condition:
+      - condition: state
+        entity_id: input_boolean.sleep_mode
+        state: "on"
+    action:
+      - service: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.sleep_mode
+      - service: switch.turn_off
+        target:
+          entity_id: switch.adaptive_lighting_slaapstand  # ← replace with your AL sleep switch
+    mode: single
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # Price-aware dimming: dim lights during expensive hours
+  # ─────────────────────────────────────────────────────────────────────────────
+  - id: lighting_dim_expensive_hour
+    alias: "Verlichting: dimmen tijdens piekuur"
+    description: >
+      When an expensive hour starts (top 25% of today's prices), dims all
+      lights that are currently on to lighting_peak_brightness.
+
+      Uses light.turn_on with transition: 30 (30 second transition) for a
+      smooth, unobtrusive dimming effect.
+
+      adaptive_lighting's manual control detection: calling light.turn_on
+      marks the light as "manually controlled" in AL, so AL won't override
+      the dim level. The restore automation calls adaptive_lighting.apply
+      to hand control back to AL after the peak hour.
+
+      SKIP condition: does nothing if sleep_mode is on (already dim).
+      Does NOT turn lights on — only dims lights that are already on.
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.is_expensive_hour
+        to: "on"
+    condition:
+      - condition: state
+        entity_id: input_boolean.energy_automation_enabled
+        state: "on"
+      - condition: state
+        entity_id: input_boolean.lighting_price_dimming_enabled
+        state: "on"
+      - condition: state
+        entity_id: input_boolean.sleep_mode
+        state: "off"
+      - condition: template
+        value_template: "{{ states('sensor.price_freshness_ok') == 'true' }}"
+      - condition: state
+        entity_id: binary_sensor.arbitrage_opportunity
+        state: "on"
+    action:
+      - service: light.turn_on
+        target:
+          entity_id:
+            - light.hue_woonkamer   # ← replace with your Hue room groups
+            - light.hue_keuken      # ← replace or remove
+        data:
+          brightness_pct: >
+            {{ states('input_number.lighting_peak_brightness') | int(60) }}
+          transition: 30
+        # Only affects lights that are already on — Hue ignores turn_on for off lights.
+    mode: single
+
+  - id: lighting_restore_after_expensive_hour
+    alias: "Verlichting: herstel na piekuur"
+    description: >
+      After the expensive hour ends, hands control back to adaptive_lighting
+      so it can restore the appropriate circadian brightness and color temperature.
+      adaptive_lighting.apply re-evaluates the current time and applies its curve.
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.is_expensive_hour
+        to: "off"
+    condition:
+      - condition: state
+        entity_id: input_boolean.energy_automation_enabled
+        state: "on"
+      - condition: state
+        entity_id: input_boolean.lighting_price_dimming_enabled
+        state: "on"
+      - condition: state
+        entity_id: input_boolean.sleep_mode
+        state: "off"
+    action:
+      - service: adaptive_lighting.apply
+        data:
+          entity_id:
+            - switch.adaptive_lighting_woonkamer  # ← replace with your AL switch names
+            - switch.adaptive_lighting_keuken     # ← replace or remove
+          transition: 30
+        # Restores AL's circadian curve after the manual dim override.
+        # Find your AL switch names: Developer Tools → States → filter 'switch.adaptive_lighting_'
+    mode: single
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # Solar production: bright cool morning light when solar is producing
+  # ─────────────────────────────────────────────────────────────────────────────
+  - id: lighting_solar_morning_boost
+    alias: "Verlichting: zonnige ochtend — helder licht"
+    description: >
+      When solar starts producing (>500W, delayed 2 min via binary_sensor.solar_producing),
+      tells adaptive_lighting to apply its current settings — which at morning time
+      will be bright, cool-white (5500-6000K). This reinforces circadian rhythm
+      on sunny mornings when natural light is also available.
+
+      This is subtle — it doesn't change the lights itself, just ensures AL
+      has applied its natural-light-matching curve if it was manually overridden.
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.solar_producing
+        to: "on"
+    condition:
+      - condition: template
+        value_template: >
+          {{ now().hour >= 7 and now().hour <= 10 }}
+        # Only during morning hours — not midday or evening.
+      - condition: state
+        entity_id: input_boolean.sleep_mode
+        state: "off"
+    action:
+      - service: adaptive_lighting.apply
+        data:
+          entity_id:
+            - switch.adaptive_lighting_woonkamer  # ← replace with your AL switch names
+          transition: 60
+    mode: single

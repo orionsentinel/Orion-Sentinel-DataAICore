@@ -1,0 +1,343 @@
+---
+# 10_climate_heating.yaml
+# ──────────────────────────────────────────────────────────────────────────────
+# Price-aware heating pre-conditioning — Tado + Nord Pool NL
+#
+# STRATEGY (gas boiler + radiators, low thermal mass):
+#   1. SETBACK:   During expensive hours → lower all zones to setback_temp
+#   2. RESUME:    When expensive hour ends → tado.resume_schedule (restore Tado's own programming)
+#   3. COLD SNAP: At 18:00, if tomorrow < cold_snap_threshold → boost for 3h before bed
+#   4. CHEAP:     When cheapest overnight window starts → ensure schedule restored
+#
+# TADO NOTES:
+#   - climate.set_temperature creates a manual override in Tado (shown as "manual" in app)
+#   - tado.resume_schedule clears that override and returns to Tado's own smart schedule
+#   - This package only overrides during price events; Tado runs everything else normally
+#   - Zone entity IDs: Settings → Integrations → Tado → Entities → search climate.*
+#     Replace all  ← replace  occurrences before activating.
+#     run: grep -r "← replace" packages/10_climate_heating.yaml
+#
+# MET.NO FORECAST:
+#   Uses weather.home (Met.no, built-in). If your entity is named differently,
+#   update sensor.tomorrow_forecast_low below. Free, no API key, NL-accurate.
+# ──────────────────────────────────────────────────────────────────────────────
+
+# ── Heating helpers ────────────────────────────────────────────────────────────
+input_number:
+  heating_setback_temp:
+    name: "Verwarming: setback temperatuur bij piekuur (°C)"
+    min: 14
+    max: 20
+    step: 0.5
+    unit_of_measurement: "°C"
+    icon: mdi:thermometer-low
+    initial: 18
+    # Fixed temperature applied to all zones during expensive hours.
+    # 18°C is comfortable enough for 1-2h peak windows; house cools ~0.3°C/h.
+    # Lower to 17 if you want bigger savings; raise to 19 for more comfort.
+
+  heating_cold_snap_threshold:
+    name: "Verwarming: drempel koude dag (°C)"
+    min: -10
+    max: 5
+    step: 1
+    unit_of_measurement: "°C"
+    icon: mdi:snowflake-thermometer
+    initial: 2
+    # If tomorrow's forecast minimum (apparent temperature) is below this,
+    # a cold snap pre-heat boost activates at 18:00.
+    # 2°C = frost risk. Lower to -3 if you only want to pre-heat on very cold nights.
+
+  heating_cold_snap_boost:
+    name: "Verwarming: koude dag extra opwarming (°C)"
+    min: 0.5
+    max: 3.0
+    step: 0.5
+    unit_of_measurement: "°C"
+    icon: mdi:thermometer-chevron-up
+    initial: 1.0
+    # Degrees added to Tado's current setpoint during cold snap pre-heat boost.
+    # Added on top of whatever Tado has scheduled for that time slot.
+
+input_boolean:
+  heating_price_control_enabled:
+    name: "Verwarming: prijssturing ingeschakeld"
+    icon: mdi:thermometer-lines
+    initial: true
+    # Master switch for all price-aware heating overrides.
+    # When off: Tado's native schedule runs unmodified.
+    # When on: setback during expensive hours, boosts during cold snaps.
+
+input_datetime:
+  heating_last_adjustment:
+    name: "Verwarming: tijdstip laatste aanpassing"
+    has_date: true
+    has_time: true
+    # Logging helper: records when last override was applied. Dashboard display only.
+
+# ── Heating sensors ────────────────────────────────────────────────────────────
+template:
+  - sensor:
+      - name: "outdoor_apparent_temperature"
+        unique_id: outdoor_apparent_temperature
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        icon: mdi:thermometer-lines
+        # Apparent (feels-like) temperature from Met.no. More relevant than raw temp
+        # for pre-conditioning decisions — wind chill drives heat loss.
+        state: >
+          {% set apparent = state_attr('weather.home', 'apparent_temperature') %}
+          {% if apparent is not none %}
+            {{ apparent | float | round(1) }}
+          {% else %}
+            {{ state_attr('weather.home', 'temperature') | float(10) | round(1) }}
+          {% endif %}
+        availability: >
+          {{ states('weather.home') not in ['unavailable', 'unknown'] }}
+
+      - name: "tomorrow_forecast_low"
+        unique_id: tomorrow_forecast_low
+        unit_of_measurement: "°C"
+        device_class: temperature
+        icon: mdi:thermometer-low
+        # Tomorrow's minimum temperature from Met.no forecast attribute.
+        # NOTE: forecast attribute structure varies by HA version. If this shows
+        # 'unknown', use the heating_cold_snap_preheat automation's service call approach
+        # (weather.get_forecasts) or install Open-Meteo HACS for more stable attributes.
+        state: >
+          {% set fc = state_attr('weather.home', 'forecast') %}
+          {% if fc and fc | length > 1 %}
+            {% set tomorrow = fc[1] %}
+            {{ tomorrow.get('templow', tomorrow.get('temperature', 10)) | float | round(1) }}
+          {% elif fc and fc | length == 1 %}
+            {{ fc[0].get('templow', fc[0].get('temperature', 10)) | float | round(1) }}
+          {% else %}
+            unknown
+          {% endif %}
+        availability: >
+          {{ state_attr('weather.home', 'forecast') is not none }}
+        attributes:
+          source: "Met.no (weather.home)"
+
+      - name: "heating_price_mode"
+        unique_id: heating_price_mode
+        icon: mdi:heat-wave
+        # Displays what the price-aware heating is currently doing.
+        # Useful on dashboard to understand why temperature changed.
+        state: >
+          {% set enabled = is_state('input_boolean.heating_price_control_enabled', 'on') %}
+          {% set automation_on = is_state('input_boolean.energy_automation_enabled', 'on') %}
+          {% if not enabled or not automation_on %}
+            UIT
+          {% elif is_state('binary_sensor.is_expensive_hour', 'on') %}
+            SETBACK
+          {% elif is_state('binary_sensor.cold_snap_tonight', 'on') and now().hour >= 18 and now().hour < 21 %}
+            VOORVERWARM
+          {% elif is_state('binary_sensor.is_cheap_hour', 'on') %}
+            GOEDKOOP
+          {% else %}
+            NORMAAL
+          {% endif %}
+
+  - binary_sensor:
+      - name: "cold_snap_tonight"
+        unique_id: cold_snap_tonight
+        device_class: cold
+        icon: mdi:snowflake-alert
+        # True when tomorrow's forecast low is below cold_snap_threshold.
+        # Used by heating_cold_snap_preheat to decide whether to boost at 18:00.
+        state: >
+          {% set low = states('sensor.tomorrow_forecast_low') | float(99) %}
+          {% set threshold = states('input_number.heating_cold_snap_threshold') | float(2) %}
+          {% set available = states('sensor.tomorrow_forecast_low') not in ['unknown', 'unavailable'] %}
+          {{ available and low < threshold }}
+
+# ── Heating automations ────────────────────────────────────────────────────────
+automation:
+  # ─────────────────────────────────────────────────────────────────────────────
+  # RULE 1 — Expensive hour setback: lower all zones to setback_temp
+  # ─────────────────────────────────────────────────────────────────────────────
+  - id: heating_setback_expensive_hour
+    alias: "Verwarming: setback tijdens piekuur"
+    description: >
+      When an expensive hour starts (top 25% of today's Nord Pool prices), lowers
+      all Tado zones to heating_setback_temp (default 18°C). With gas boiler +
+      radiators, the house loses ~0.3°C per hour at setback — barely noticeable
+      during 1-2h peak windows.
+
+      Arbitrage guard: only activates when price spread justifies it (consistent
+      with battery strategy — if it's not worth cycling the battery, it's not
+      worth disrupting comfort either).
+
+      ENTITY IDs: replace climate.tado_woonkamer and climate.tado_slaapkamer with
+      your actual Tado zone entities. Add more zones as needed.
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.is_expensive_hour
+        to: "on"
+    condition:
+      - condition: state
+        entity_id: input_boolean.energy_automation_enabled
+        state: "on"
+      - condition: state
+        entity_id: input_boolean.heating_price_control_enabled
+        state: "on"
+      - condition: template
+        value_template: "{{ states('sensor.price_freshness_ok') == 'true' }}"
+      - condition: state
+        entity_id: binary_sensor.arbitrage_opportunity
+        state: "on"
+        # Only setback if today's price spread is large enough to justify it.
+    action:
+      - service: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.heating_last_adjustment
+        data:
+          datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+      - service: climate.set_temperature
+        target:
+          entity_id:
+            - climate.tado_woonkamer     # ← replace with your Tado zone entity
+            - climate.tado_slaapkamer    # ← replace or remove
+        data:
+          temperature: >
+            {{ states('input_number.heating_setback_temp') | float(18) }}
+      - service: !secret notify_target
+        data:
+          title: "🌡️ Verwarming setback — piekuur"
+          message: >
+            Verwarming ingesteld op {{ states('input_number.heating_setback_temp') }}°C
+            tijdens duur uur (spotprijs {{ states('sensor.nord_pool_nl_current_price') | float(0) | round(3) }} €/kWh).
+            Automatisch herstel na het piekuur.
+          data:
+            tag: heating_setback
+    mode: single
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # RULE 2 — Resume Tado schedule after expensive hour
+  # ─────────────────────────────────────────────────────────────────────────────
+  - id: heating_resume_after_expensive_hour
+    alias: "Verwarming: herstel Tado schema na piekuur"
+    description: >
+      When the expensive hour ends, calls tado.resume_schedule to clear the
+      manual override and return control to Tado's own programming.
+      This respects Tado's native schedule (eco hours, sleeping temp, etc.)
+      rather than setting an explicit temperature.
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.is_expensive_hour
+        to: "off"
+    condition:
+      - condition: state
+        entity_id: input_boolean.energy_automation_enabled
+        state: "on"
+      - condition: state
+        entity_id: input_boolean.heating_price_control_enabled
+        state: "on"
+    action:
+      - service: tado.resume_schedule
+        target:
+          entity_id:
+            - climate.tado_woonkamer     # ← replace with your Tado zone entity
+            - climate.tado_slaapkamer    # ← replace or remove
+      - service: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.heating_last_adjustment
+        data:
+          datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+    mode: single
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # RULE 3 — Cold snap pre-heat: boost heating at 18:00 if tomorrow is cold
+  # ─────────────────────────────────────────────────────────────────────────────
+  - id: heating_cold_snap_preheat
+    alias: "Verwarming: koude dag voorbereiding om 18:00"
+    description: >
+      At 18:00, if tomorrow's forecast minimum is below cold_snap_threshold,
+      boosts the living room setpoint by heating_cold_snap_boost for 3 hours.
+      Pre-warms the house before the overnight temperature drop.
+
+      Gas boiler + radiators: 3h pre-heat is sufficient to store warmth in the
+      house structure before the cold night. The boost expires automatically via
+      a delay → tado.resume_schedule, so no manual cleanup needed.
+
+      Only activates for the main living area (woonkamer). Bedroom zones are not
+      boosted — sleeping in a warm room reduces sleep quality.
+    trigger:
+      - platform: time
+        at: "18:00:00"
+    condition:
+      - condition: state
+        entity_id: input_boolean.energy_automation_enabled
+        state: "on"
+      - condition: state
+        entity_id: input_boolean.heating_price_control_enabled
+        state: "on"
+      - condition: state
+        entity_id: binary_sensor.cold_snap_tonight
+        state: "on"
+      - condition: template
+        value_template: >
+          {{ not is_state('binary_sensor.is_expensive_hour', 'on') }}
+        # Don't start pre-heat boost during an expensive hour.
+    action:
+      - service: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.heating_last_adjustment
+        data:
+          datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+      - variables:
+          current_target: >
+            {{ state_attr('climate.tado_woonkamer', 'temperature') | float(20) }}
+          boost: >
+            {{ states('input_number.heating_cold_snap_boost') | float(1.0) }}
+      - service: climate.set_temperature
+        target:
+          entity_id: climate.tado_woonkamer  # ← replace with your living area zone
+        data:
+          temperature: "{{ (current_target + boost) | round(1) }}"
+      - service: !secret notify_target
+        data:
+          title: "❄️ Koude dag verwacht — verwarming verhoogd"
+          message: >
+            Morgen minimum: {{ states('sensor.tomorrow_forecast_low') }}°C.
+            Woonkamer verhoogd met {{ states('input_number.heating_cold_snap_boost') }}°C
+            voor 3 uur om het huis voor te verwarmen.
+            Automatisch terug naar Tado schema om 21:00.
+          data:
+            tag: heating_cold_snap
+      - delay: "03:00:00"
+      - service: tado.resume_schedule
+        target:
+          entity_id: climate.tado_woonkamer  # ← replace with your living area zone
+    mode: single
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # RULE 4 — Cheap overnight: restore Tado schedule at start of cheap window
+  # ─────────────────────────────────────────────────────────────────────────────
+  - id: heating_restore_cheap_window
+    alias: "Verwarming: herstel schema bij goedkope uren"
+    description: >
+      When the cheapest overnight window starts (AIO binary_sensor.cheapest_4h_overnight),
+      restores Tado's schedule in case a setback was still active.
+      Heating at the cheapest grid hours is free from a cost perspective —
+      there's no reason to setback during cheap overnight electricity.
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.cheapest_4h_overnight
+        to: "on"
+    condition:
+      - condition: state
+        entity_id: input_boolean.energy_automation_enabled
+        state: "on"
+      - condition: state
+        entity_id: input_boolean.heating_price_control_enabled
+        state: "on"
+    action:
+      - service: tado.resume_schedule
+        target:
+          entity_id:
+            - climate.tado_woonkamer     # ← replace with your Tado zone entity
+            - climate.tado_slaapkamer    # ← replace or remove
+    mode: single
