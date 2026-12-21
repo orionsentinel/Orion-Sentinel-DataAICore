@@ -1,0 +1,295 @@
+---
+# 13_appliances_cloud.yaml
+# ──────────────────────────────────────────────────────────────────────────────
+# Cloud-connected appliances: AEG dryer + Siemens dishwasher
+#
+# REQUIRED INTEGRATIONS (install before activating this package):
+#
+#   AEG / Electrolux dryer
+#   └── HACS: ha-electrolux-status (by albinmedoc)
+#       Settings → Integrations → Add → "Electrolux Status"
+#       Credentials: MyAEG / My Electrolux app account
+#       Entities created: sensor.<name>_state, sensor.<name>_time_to_finish, etc.
+#
+#   Siemens dishwasher
+#   └── Built-in: Home Connect (Settings → Integrations → Add → "Home Connect")
+#       Credentials: Home Connect app account (Bosch/Siemens/Neff ecosystem)
+#       Entities created: sensor.<appliance>_operation_state, switch.<appliance>_remote_start, etc.
+#
+#   Non-smart washing machine
+#   └── NOT possible to connect directly (no WiFi / Bluetooth on the appliance).
+#       Workaround: add a smart plug with power monitoring (Shelly Plug S, TP-Link
+#       Kasa EP25, or Sonoff S31) on the outlet. The existing 08_appliances.yaml
+#       already has the scheduling logic via switch.wasmachine_smart_plug — just
+#       replace that placeholder with the smart plug switch entity.
+#
+# ENTITY NAMES: Run after integrations are set up:
+#   grep -r "← replace" packages/13_appliances_cloud.yaml
+# Then use HA Developer Tools → States to find the exact entity IDs.
+#
+# RELATIONSHIP WITH 08_appliances.yaml:
+#   08_appliances.yaml handles overnight scheduling (cheapest 4h window, queue booleans).
+#   13_appliances_cloud.yaml adds:
+#     - End-of-cycle push notifications from cloud state sensors
+#     - Direct remote start for Siemens dishwasher via Home Connect API
+#     - Runtime wrapper sensors for use on the dashboard
+# ──────────────────────────────────────────────────────────────────────────────
+
+# ── Sensor wrappers ───────────────────────────────────────────────────────────
+# These normalize the cloud integration entity names so the rest of the system
+# uses stable names even if the integration renames its entities on re-auth.
+template:
+  - sensor:
+      # ── AEG dryer ───────────────────────────────────────────────────────────
+      - name: "aeg_dryer_state"
+        unique_id: "aeg_dryer_state_wrapper"
+        icon: mdi:tumble-dryer
+        state: >
+          {{ states('sensor.aeg_dryer_state') }}
+          # ← replace sensor.aeg_dryer_state with your actual entity
+          # Find it: Dev Tools → States → filter "aeg" or "dryer"
+        # Typical values from ha-electrolux-status:
+        #   ReadyToStart, Running, EndOfCycle, Paused, Off, Error
+
+      - name: "aeg_dryer_minutes_remaining"
+        unique_id: "aeg_dryer_minutes_remaining_wrapper"
+        unit_of_measurement: "min"
+        icon: mdi:timer-outline
+        state: >
+          {{ states('sensor.aeg_dryer_time_to_finish') | int(0) }}
+          # ← replace sensor.aeg_dryer_time_to_finish with your actual entity
+
+      # ── Siemens dishwasher ───────────────────────────────────────────────────
+      - name: "siemens_dishwasher_state"
+        unique_id: "siemens_dishwasher_state_wrapper"
+        icon: mdi:dishwasher
+        state: >
+          {{ states('sensor.siemens_dishwasher_operation_state') }}
+          # ← replace sensor.siemens_dishwasher_operation_state with your actual entity
+          # Find it: Dev Tools → States → filter "dishwasher" or "siemens"
+          # Home Connect values: Inactive, Ready, Run, Pause, ActionRequired, Finished, Error
+
+      - name: "siemens_dishwasher_progress_pct"
+        unique_id: "siemens_dishwasher_progress_pct_wrapper"
+        unit_of_measurement: "%"
+        icon: mdi:progress-clock
+        state: >
+          {{ states('sensor.siemens_dishwasher_program_progress') | int(0) }}
+          # ← replace sensor.siemens_dishwasher_program_progress with your actual entity
+
+  - binary_sensor:
+      - name: "aeg_dryer_running"
+        unique_id: "aeg_dryer_running_wrapper"
+        device_class: running
+        state: >
+          {{ states('sensor.aeg_dryer_state') in ['Running'] }}
+
+      - name: "aeg_dryer_finished"
+        unique_id: "aeg_dryer_finished_wrapper"
+        device_class: problem
+        state: >
+          {{ states('sensor.aeg_dryer_state') in ['EndOfCycle'] }}
+
+      - name: "siemens_dishwasher_running"
+        unique_id: "siemens_dishwasher_running_wrapper"
+        device_class: running
+        state: >
+          {{ states('sensor.siemens_dishwasher_operation_state') in ['Run'] }}
+
+      - name: "siemens_dishwasher_finished"
+        unique_id: "siemens_dishwasher_finished_wrapper"
+        device_class: problem
+        state: >
+          {{ states('sensor.siemens_dishwasher_operation_state') in ['Finished'] }}
+
+# ── Automations ───────────────────────────────────────────────────────────────
+automation:
+  # ─────────────────────────────────────────────────────────────────────────────
+  # AEG Dryer: end-of-cycle notification
+  # ─────────────────────────────────────────────────────────────────────────────
+  - id: aeg_dryer_cycle_finished
+    alias: "AEG Droger: cyclus klaar melding"
+    description: >
+      Sends a push notification when the AEG dryer reports EndOfCycle.
+      Uses ha-electrolux-status state sensor. Requires kill switch on.
+    trigger:
+      - platform: state
+        entity_id: sensor.aeg_dryer_state  # ← replace with your actual entity
+        to: "EndOfCycle"
+    condition:
+      - condition: state
+        entity_id: input_boolean.energy_automation_enabled
+        state: "on"
+    action:
+      - service: !secret notify_target
+        data:
+          title: "💨 Droger klaar"
+          message: >
+            De AEG droger is klaar. Vergeet de was niet uit de droger te halen.
+          data:
+            tag: dryer_finished
+            notification_icon: "mdi:tumble-dryer-alert"
+    mode: single
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # AEG Dryer: start remotely during cheapest overnight window
+  # This extends 08_appliances.yaml's dryer_overnight_queued flow:
+  # instead of toggling a smart plug, we use the ha-electrolux-status
+  # start capability (button entity, if your model supports it).
+  # ─────────────────────────────────────────────────────────────────────────────
+  - id: aeg_dryer_remote_start_cheap_window
+    alias: "AEG Droger: start op afstand in goedkoopste uren"
+    description: >
+      Triggers the AEG dryer's remote start 2 hours after the cheapest overnight
+      window begins (time for the washer to finish first).
+      Requires dryer_overnight_queued on (set via 08_appliances.yaml) and kill switch.
+      NOTE: Remote start only works if the dryer's door is closed and it was set to
+      remote start mode from the physical panel before you left it.
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.cheapest_4h_overnight
+        to: "on"
+    condition:
+      - condition: state
+        entity_id: input_boolean.energy_automation_enabled
+        state: "on"
+      - condition: state
+        entity_id: input_boolean.dryer_overnight_queued
+        state: "on"
+      - condition: time
+        after: "20:00:00"
+        before: "06:00:00"
+      - condition: state
+        entity_id: sensor.aeg_dryer_state  # ← replace
+        state: "ReadyToStart"
+    action:
+      - delay: "02:00:00"
+      - condition: state
+        entity_id: input_boolean.energy_automation_enabled
+        state: "on"
+      - condition: state
+        entity_id: sensor.aeg_dryer_state  # ← replace
+        state: "ReadyToStart"
+      - service: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.dryer_overnight_queued
+      - service: button.press
+        target:
+          entity_id: button.aeg_dryer_start  # ← replace with your remote start button entity
+          # If your model exposes no button, replace this action with:
+          #   service: switch.turn_on
+          #   target:
+          #     entity_id: switch.droger_smart_plug
+      - service: !secret notify_target
+        data:
+          title: "💨 Droger gestart"
+          message: >
+            AEG droger gestart op afstand (2 uur na goedkoopste uur).
+            Prijs: {{ states('sensor.nord_pool_nl_current_price') | float(0) | round(3) }} €/kWh
+          data:
+            tag: dryer_started
+    mode: single
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # Siemens dishwasher: end-of-program notification
+  # ─────────────────────────────────────────────────────────────────────────────
+  - id: siemens_dishwasher_program_finished
+    alias: "Siemens Vaatwasser: programma klaar melding"
+    description: >
+      Sends a push notification when the Siemens dishwasher finishes.
+      Uses Home Connect operation_state sensor. Requires kill switch on.
+    trigger:
+      - platform: state
+        entity_id: sensor.siemens_dishwasher_operation_state  # ← replace
+        to: "Finished"
+    condition:
+      - condition: state
+        entity_id: input_boolean.energy_automation_enabled
+        state: "on"
+    action:
+      - service: !secret notify_target
+        data:
+          title: "🍽️ Vaatwasser klaar"
+          message: >
+            De Siemens vaatwasser is klaar.
+          data:
+            tag: dishwasher_finished
+            notification_icon: "mdi:dishwasher-alert"
+    mode: single
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # Siemens dishwasher: remote start via Home Connect during cheapest window
+  # Home Connect exposes switch.<name>_remote_start which triggers the program
+  # the user pre-selected on the dishwasher panel (door must be closed).
+  # ─────────────────────────────────────────────────────────────────────────────
+  - id: siemens_dishwasher_remote_start_cheap_window
+    alias: "Siemens Vaatwasser: start op afstand in goedkoopste uren"
+    description: >
+      Triggers the Siemens dishwasher's Home Connect remote start when the
+      cheapest overnight window begins.
+      Requires dishwasher_overnight_queued on and kill switch on.
+      NOTE: The dishwasher must have a program pre-selected with the door closed
+      and remote start enabled from the physical panel.
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.cheapest_4h_overnight
+        to: "on"
+    condition:
+      - condition: state
+        entity_id: input_boolean.energy_automation_enabled
+        state: "on"
+      - condition: state
+        entity_id: input_boolean.dishwasher_overnight_queued
+        state: "on"
+      - condition: time
+        after: "20:00:00"
+        before: "08:00:00"
+      - condition: state
+        entity_id: sensor.siemens_dishwasher_operation_state  # ← replace
+        state: "Ready"
+    action:
+      - service: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.dishwasher_overnight_queued
+      - service: switch.turn_on
+        target:
+          entity_id: switch.siemens_dishwasher_remote_start  # ← replace with your Home Connect remote start switch
+      - service: !secret notify_target
+        data:
+          title: "🍽️ Vaatwasser gestart"
+          message: >
+            Siemens vaatwasser gestart via Home Connect.
+            Prijs: {{ states('sensor.nord_pool_nl_current_price') | float(0) | round(3) }} €/kWh
+          data:
+            tag: dishwasher_started
+    mode: single
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # Siemens dishwasher: door open reminder (if left open too long)
+  # ─────────────────────────────────────────────────────────────────────────────
+  - id: siemens_dishwasher_door_open_reminder
+    alias: "Siemens Vaatwasser: deur open herinnering"
+    description: >
+      If the dishwasher door is left open for more than 10 minutes after a
+      finished cycle, sends a reminder to empty it. Home Connect binary sensor.
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.siemens_dishwasher_door  # ← replace
+        to: "on"
+        for:
+          minutes: 10
+    condition:
+      - condition: state
+        entity_id: input_boolean.energy_automation_enabled
+        state: "on"
+      - condition: state
+        entity_id: sensor.siemens_dishwasher_operation_state  # ← replace
+        state: "Finished"
+    action:
+      - service: !secret notify_target
+        data:
+          title: "🍽️ Vaatwasser uitruimen?"
+          message: "Vaatwasserdeur al 10 minuten open. Vaatwasser uitruimen?"
+          data:
+            tag: dishwasher_door_reminder
+    mode: single
