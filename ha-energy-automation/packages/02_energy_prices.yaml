@@ -23,7 +23,7 @@
 # ── Global kill switch ─────────────────────────────────────────────────────────
 input_boolean:
   energy_automation_enabled:
-    name: "Energie automaties: ingeschakeld"
+    name: "Energy automations: enabled"
     icon: mdi:lightning-bolt-circle
     initial: true
     # MASTER KILL SWITCH — checked by every automation in packages 05-09.
@@ -32,7 +32,7 @@ input_boolean:
     # Dashboard: shows prominently in top row as a large toggle.
 
   allow_grid_battery_charge:
-    name: "Sta toe: batterij laden van net"
+    name: "Allow: battery charging from grid"
     icon: mdi:battery-charging-outline
     initial: true
     # Master switch for grid→battery charging. Disabled automatically on sunny
@@ -41,7 +41,7 @@ input_boolean:
 # ── Price-related helpers ──────────────────────────────────────────────────────
 input_number:
   network_tariff:
-    name: "Netwerktarief (transport + systeemdiensten)"
+    name: "Network tariff (transport + system services)"
     min: 0.00
     max: 0.20
     step: 0.001
@@ -52,7 +52,7 @@ input_number:
     # Typical NL 2024: 0.035–0.055 €/kWh depending on connection capacity.
 
   battery_charge_price_threshold:
-    name: "Prijsdrempel batterij laden van net"
+    name: "Price threshold: battery charging from grid"
     min: -0.20
     max: 0.15
     step: 0.01
@@ -64,7 +64,7 @@ input_number:
     # Increase to 0.05-0.08 if you want to charge more aggressively.
 
   ev_charge_price_threshold:
-    name: "Prijsdrempel EV laden"
+    name: "Price threshold: EV charging"
     min: -0.20
     max: 0.25
     step: 0.01
@@ -74,7 +74,7 @@ input_number:
     # Spot price below which EV charging is considered "cheap".
 
   battery_min_soc:
-    name: "Batterij minimum SoC"
+    name: "Battery minimum SoC"
     min: 5
     max: 50
     step: 5
@@ -84,7 +84,7 @@ input_number:
     # Battery will not discharge below this level. Provides backup capacity.
 
   arbitrage_min_spread:
-    name: "Minimale prijsspreiding voor arbitrage"
+    name: "Minimum price spread for arbitrage"
     min: 0.00
     max: 0.30
     step: 0.01
@@ -141,12 +141,12 @@ template:
           vat_multiplier: 1.21
           price_level: >
             {% set price = states('sensor.energy_price_all_in') | float(0) %}
-            {% if price < 0 %}negatief
-            {% elif price < 0.15 %}zeer_goedkoop
-            {% elif price < 0.25 %}goedkoop
-            {% elif price < 0.35 %}gemiddeld
-            {% elif price < 0.45 %}duur
-            {% else %}zeer_duur{% endif %}
+            {% if price < 0 %}negative
+            {% elif price < 0.15 %}very_cheap
+            {% elif price < 0.25 %}cheap
+            {% elif price < 0.35 %}average
+            {% elif price < 0.45 %}expensive
+            {% else %}very_expensive{% endif %}
           fresh: >
             {{ states('sensor.price_freshness_ok') }}
 
@@ -314,7 +314,7 @@ aio_energy_management:
 # ── Automations ────────────────────────────────────────────────────────────────
 automation:
   - id: price_negative_alert_debounced
-    alias: "Prijs: negatieve prijs melding (debounced)"
+    alias: "Price: negative price alert (debounced)"
     description: >
       Sends a notification when the spot price turns negative.
       Debounced via input_boolean.negative_price_notified — only fires once
@@ -335,14 +335,14 @@ automation:
           entity_id: input_boolean.negative_price_notified
       - service: !secret notify_target
         data:
-          title: "💚 Negatieve energieprijs!"
+          title: "💚 Negative energy price!"
           message: >
-            Spotprijs nu: {{ states('sensor.nord_pool_nl_current_price') | float(0) | round(4) }} €/kWh.
-            All-in prijs: {{ states('sensor.energy_price_all_in') | float(0) | round(4) }} €/kWh.
-            Overweeg extra verbruik of batterij laden.
+            Spot price now: {{ states('sensor.nord_pool_nl_current_price') | float(0) | round(4) }} €/kWh.
+            All-in price: {{ states('sensor.energy_price_all_in') | float(0) | round(4) }} €/kWh.
+            Consider extra consumption or charging the battery.
           data:
             tag: negative_price
             actions:
               - action: "FORCE_GRID_CHARGE"
-                title: "Batterij laden"
+                title: "Charge battery"
     mode: single

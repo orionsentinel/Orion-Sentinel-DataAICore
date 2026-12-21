@@ -7,7 +7,7 @@
 #
 #   Method A — Storage mode (recommended):
 #     1. Settings → Dashboards → + Add dashboard → "New dashboard from scratch"
-#     2. Title: "Energie", Icon: mdi:solar-power, check "Admin only" if desired
+#     2. Title: "Energy", Icon: mdi:solar-power, check "Admin only" if desired
 #     3. Open the new dashboard → three-dot menu → "Edit dashboard"
 #     4. Three-dot menu (top right) → "Raw configuration editor"
 #     5. Replace all content with this file (starting from "title:")
@@ -16,9 +16,9 @@
 #     lovelace:
 #       mode: yaml
 #       dashboards:
-#         energie:
+#         energy:
 #           mode: yaml
-#           title: Energie
+#           title: Energy
 #           icon: mdi:solar-power
 #           filename: ha-energy-automation/dashboards/energy_dashboard.yaml
 #
@@ -28,14 +28,14 @@
 #   Find your Tado entities: Developer Tools → States → search "climate.tado_"
 # ──────────────────────────────────────────────────────────────────────────────
 
-title: "Energie & Huis"
+title: "Energy & Home"
 views:
 
   # ════════════════════════════════════════════════════════════════════════════
-  # VIEW 1 — OVERZICHT
+  # VIEW 1 — OVERVIEW
   # ════════════════════════════════════════════════════════════════════════════
-  - path: overzicht
-    title: "Overzicht"
+  - path: overview
+    title: "Overview"
     icon: mdi:home-energy
     type: masonry
     cards:
@@ -48,9 +48,9 @@ views:
         card:
           type: markdown
           content: >
-            ## ⚠️ Datasysteem waarschuwing
-            Een of meer databronnen zijn niet beschikbaar. Automatiseringen kunnen stilstaan.
-            Zie het **Systeem** tabblad voor details.
+            ## ⚠️ Data system warning
+            One or more data sources are unavailable. Automations may be paused.
+            See the **System** tab for details.
 
       - type: conditional
         conditions:
@@ -59,8 +59,8 @@ views:
         card:
           type: markdown
           content: >
-            ## 🔴 CO₂ KRITISCH — ventileer onmiddellijk
-            Niveau boven 1500 ppm. Open ramen of schakel mechanische ventilatie in.
+            ## 🔴 CO₂ CRITICAL — ventilate immediately
+            Level above 1500 ppm. Open windows or activate mechanical ventilation.
 
       - type: conditional
         conditions:
@@ -69,8 +69,8 @@ views:
         card:
           type: markdown
           content: >
-            ## 💨 CO₂ hoog — ventileer
-            CO₂ niveau boven 1000 ppm. Open een raam voor frisse lucht.
+            ## 💨 CO₂ high — ventilate
+            CO₂ level above 1000 ppm. Open a window for fresh air.
 
       - type: conditional
         conditions:
@@ -79,44 +79,44 @@ views:
         card:
           type: markdown
           content: >
-            ## ❄️ Koude dag verwacht
-            Morgen minimum: {{ states('sensor.tomorrow_forecast_low') }}°C.
-            Vorverwarmboost geactiveerd om 18:00.
+            ## ❄️ Cold day expected
+            Tomorrow minimum: {{ states('sensor.tomorrow_forecast_low') }}°C.
+            Pre-heat boost activated at 18:00.
 
       # Current power flow
       - type: glance
-        title: "Energie nu"
+        title: "Power now"
         columns: 4
         show_name: true
         show_icon: true
         entities:
           - entity: sensor.solaredge_i1_ac_power
-            name: "Zonnepanelen"
+            name: "Solar panels"
             icon: mdi:solar-power
           - entity: sensor.homewizard_p1_active_power_w
-            name: "Net (+ import)"
+            name: "Grid (+ import)"
             icon: mdi:transmission-tower
           - entity: sensor.power_balance_w
-            name: "Balans"
+            name: "Balance"
             icon: mdi:scale-balance
           - entity: sensor.nord_pool_nl_current_price
-            name: "Spotprijs"
+            name: "Spot price"
             icon: mdi:currency-eur
 
       # Today's totals
       - type: glance
-        title: "Vandaag"
+        title: "Today"
         columns: 3
         show_name: true
         entities:
           - entity: sensor.daily_solar_production
-            name: "Zonne-energie"
+            name: "Solar energy"
             icon: mdi:solar-power-variant
           - entity: sensor.daily_grid_import
-            name: "Netimport"
+            name: "Grid import"
             icon: mdi:transmission-tower-import
           - entity: sensor.daily_energy_cost_eur
-            name: "Kosten (est.)"
+            name: "Cost (est.)"
             icon: mdi:cash
 
       # Status overview
@@ -124,151 +124,151 @@ views:
         title: "Status"
         entities:
           - entity: sensor.system_health_status
-            name: "Systeem"
+            name: "System"
             icon: mdi:heart-pulse
           - entity: sensor.heating_price_mode
-            name: "Verwarming"
+            name: "Heating"
             icon: mdi:heat-wave
           - entity: sensor.co2_level_category
-            name: "Luchtkwaliteit"
+            name: "Air quality"
             icon: mdi:air-filter
           - type: divider
           - entity: binary_sensor.is_expensive_hour
-            name: "Piekuur actief"
+            name: "Peak hour active"
             icon: mdi:clock-alert
           - entity: binary_sensor.is_cheap_hour
-            name: "Goedkoop uur"
+            name: "Cheap hour"
             icon: mdi:clock-check
           - entity: binary_sensor.arbitrage_opportunity
-            name: "Arbitrage kans"
+            name: "Arbitrage opportunity"
             icon: mdi:chart-line-variant
           - entity: binary_sensor.solar_producing
-            name: "Panelen actief"
+            name: "Panels active"
             icon: mdi:white-balance-sunny
 
       # Quick toggles
       - type: entities
-        title: "Bediening"
+        title: "Controls"
         entities:
           - entity: input_boolean.energy_automation_enabled
-            name: "Energie automatisering"
+            name: "Energy automation"
             icon: mdi:robot
           - entity: input_boolean.heating_price_control_enabled
-            name: "Prijssturing verwarming"
+            name: "Price-driven heating"
             icon: mdi:thermometer-lines
           - entity: input_boolean.sleep_mode
-            name: "Slaapstand"
+            name: "Sleep mode"
             icon: mdi:weather-night
           - entity: input_boolean.co2_alerts_enabled
-            name: "CO₂ meldingen"
+            name: "CO₂ alerts"
             icon: mdi:bell-outline
           - entity: input_boolean.lighting_price_dimming_enabled
-            name: "Lichtdimming piekuur"
+            name: "Peak hour dimming"
             icon: mdi:brightness-6
 
   # ════════════════════════════════════════════════════════════════════════════
-  # VIEW 2 — ENERGIE
+  # VIEW 2 — ENERGY
   # ════════════════════════════════════════════════════════════════════════════
-  - path: energie
-    title: "Energie"
+  - path: energy
+    title: "Energy"
     icon: mdi:solar-power
     type: masonry
     cards:
 
       # Spot price details
       - type: entities
-        title: "Spotprijzen"
+        title: "Spot prices"
         entities:
           - entity: sensor.nord_pool_nl_current_price
-            name: "Huidige prijs"
+            name: "Current price"
             icon: mdi:currency-eur
           - entity: sensor.price_spread_today
-            name: "Spreiding vandaag"
+            name: "Spread today"
             icon: mdi:chart-bell-curve
           - entity: binary_sensor.is_expensive_hour
-            name: "Piekuur"
+            name: "Peak hour"
             icon: mdi:clock-alert-outline
           - entity: binary_sensor.is_cheap_hour
-            name: "Goedkoop uur"
+            name: "Cheap hour"
             icon: mdi:clock-check-outline
           - entity: binary_sensor.cheapest_4h_overnight
-            name: "Goedkoopste 4u nacht"
+            name: "Cheapest 4h overnight"
             icon: mdi:moon-waning-crescent
           - entity: binary_sensor.arbitrage_opportunity
-            name: "Arbitrage kans"
+            name: "Arbitrage opportunity"
             icon: mdi:chart-line-variant
           - type: divider
           - entity: sensor.price_freshness_ok
-            name: "Prijsdata vers"
+            name: "Price data fresh"
             icon: mdi:clock-check
 
       # Price trend
       - type: history-graph
-        title: "Spotprijs afgelopen 24u"
+        title: "Spot price last 24h"
         hours_to_show: 24
         entities:
           - entity: sensor.nord_pool_nl_current_price
-            name: "Spotprijs €/kWh"
+            name: "Spot price €/kWh"
 
       # Power flow
       - type: entities
-        title: "Vermogensstroom nu"
+        title: "Power flow now"
         entities:
           - entity: sensor.solaredge_i1_ac_power
-            name: "Zonneproductie (W)"
+            name: "Solar production (W)"
             icon: mdi:solar-power
           - entity: sensor.homewizard_p1_active_power_w
-            name: "Net +import/-export (W)"
+            name: "Grid +import/-export (W)"
             icon: mdi:transmission-tower
           - entity: sensor.power_balance_w
-            name: "Balans (W)"
+            name: "Balance (W)"
             icon: mdi:scale-balance
           - entity: sensor.solar_self_consumption_pct
-            name: "Eigen verbruik (%)"
+            name: "Self consumption (%)"
             icon: mdi:home-lightning-bolt
           - type: divider
           - entity: binary_sensor.exporting_to_grid
-            name: "Teruglevering actief"
+            name: "Grid export active"
             icon: mdi:transmission-tower-export
 
       # Power history
       - type: history-graph
-        title: "Vermogen afgelopen 24u"
+        title: "Power last 24h"
         hours_to_show: 24
         entities:
           - entity: sensor.solaredge_i1_ac_power
-            name: "Zonnepanelen W"
+            name: "Solar W"
           - entity: sensor.homewizard_p1_active_power_w
-            name: "Net W"
+            name: "Grid W"
           - entity: sensor.power_balance_w
-            name: "Balans W"
+            name: "Balance W"
 
       # Daily totals
       - type: entities
-        title: "Vandaag"
+        title: "Today"
         entities:
           - entity: sensor.daily_solar_production
-            name: "Zonneproductie (kWh)"
+            name: "Solar production (kWh)"
             icon: mdi:solar-power-variant
           - entity: sensor.daily_grid_import
-            name: "Netimport (kWh)"
+            name: "Grid import (kWh)"
             icon: mdi:transmission-tower-import
           - entity: sensor.daily_grid_export
-            name: "Netexport (kWh)"
+            name: "Grid export (kWh)"
             icon: mdi:transmission-tower-export
           - entity: sensor.daily_energy_cost_eur
-            name: "Geschatte kosten (€)"
+            name: "Estimated cost (€)"
             icon: mdi:cash-multiple
 
       # Solar forecast
       - type: entities
-        title: "Zonnestroom prognose"
+        title: "Solar forecast"
         entities:
           - entity: sensor.solar_forecast_category
-            name: "Categorie vandaag"
+            name: "Category today"
             icon: mdi:weather-sunny
           - entity: sensor.energy_production_tomorrow
-            name: "Verwacht morgen (kWh)"
+            name: "Expected tomorrow (kWh)"
             icon: mdi:calendar-today
 
       # Battery section — only shown when hardware is present
@@ -281,7 +281,7 @@ views:
           cards:
             - type: gauge
               entity: sensor.battery_soc_pct
-              name: "Batterij laadstand"
+              name: "Battery charge level"
               min: 0
               max: 100
               needle: true
@@ -290,30 +290,30 @@ views:
                 yellow: 20
                 red: 0
             - type: entities
-              title: "Batterij details"
+              title: "Battery details"
               entities:
                 - entity: input_select.battery_desired_mode
-                  name: "Gewenste modus"
+                  name: "Desired mode"
                   icon: mdi:cog
                 - entity: sensor.battery_target_soc
-                  name: "Doel laadstand"
+                  name: "Target charge level"
                   icon: mdi:battery-sync
                 - entity: sensor.battery_charge_rate_w
-                  name: "Laadvermogen (W)"
+                  name: "Charge power (W)"
                   icon: mdi:battery-charging
                 - entity: sensor.battery_energy_available_kwh
-                  name: "Beschikbaar (kWh)"
+                  name: "Available (kWh)"
                   icon: mdi:battery-medium
                 - type: divider
                 - entity: input_text.battery_last_action
-                  name: "Laatste actie"
+                  name: "Last action"
                   icon: mdi:text-box-outline
 
   # ════════════════════════════════════════════════════════════════════════════
-  # VIEW 3 — KLIMAAT & LUCHT
+  # VIEW 3 — CLIMATE & AIR
   # ════════════════════════════════════════════════════════════════════════════
-  - path: klimaat
-    title: "Klimaat & Lucht"
+  - path: climate
+    title: "Climate & Air"
     icon: mdi:thermometer
     type: masonry
     cards:
@@ -321,43 +321,43 @@ views:
       # Weather forecast
       - type: weather-forecast
         entity: weather.home
-        name: "Weerbericht"
+        name: "Weather forecast"
         forecast_type: daily
         show_current: true
 
       # Heating status
       - type: entities
-        title: "Verwarming status"
+        title: "Heating status"
         entities:
           - entity: sensor.heating_price_mode
-            name: "Modus"
+            name: "Mode"
             icon: mdi:heat-wave
           - entity: binary_sensor.cold_snap_tonight
-            name: "Koude dag verwacht"
+            name: "Cold day expected"
             icon: mdi:snowflake-alert
           - entity: sensor.tomorrow_forecast_low
-            name: "Morgen minimum (°C)"
+            name: "Tomorrow minimum (°C)"
             icon: mdi:thermometer-low
           - entity: sensor.outdoor_apparent_temperature
-            name: "Voeltemperatuur buiten"
+            name: "Outdoor feels like"
             icon: mdi:thermometer-lines
           - type: divider
           - entity: input_datetime.heating_last_adjustment
-            name: "Laatste aanpassing"
+            name: "Last adjustment"
             icon: mdi:clock-outline
           - entity: input_boolean.heating_price_control_enabled
-            name: "Prijssturing actief"
+            name: "Price control active"
             icon: mdi:thermometer-lines
 
       # Tado zones
       - type: entities
         title: "Tado zones"
         entities:
-          - entity: climate.tado_woonkamer     # ← replace with your Tado zone
-            name: "Woonkamer"
+          - entity: climate.tado_living_room     # ← replace with your Tado zone
+            name: "Living room"
             icon: mdi:sofa
-          - entity: climate.tado_slaapkamer    # ← replace with your Tado zone
-            name: "Slaapkamer"
+          - entity: climate.tado_bedroom         # ← replace with your Tado zone
+            name: "Bedroom"
             icon: mdi:bed
 
       # CO2 gauges
@@ -365,7 +365,7 @@ views:
         cards:
           - type: gauge
             entity: sensor.co2_living_room
-            name: "CO₂ woonkamer"
+            name: "CO₂ living room"
             unit: ppm
             min: 400
             max: 2000
@@ -376,7 +376,7 @@ views:
               red: 1500
           - type: gauge
             entity: sensor.co2_bedroom
-            name: "CO₂ slaapkamer"
+            name: "CO₂ bedroom"
             unit: ppm
             min: 400
             max: 2000
@@ -388,59 +388,59 @@ views:
 
       # Air quality details
       - type: entities
-        title: "Luchtkwaliteit"
+        title: "Air quality"
         entities:
           - entity: sensor.co2_level_category
-            name: "CO₂ categorie"
+            name: "CO₂ category"
             icon: mdi:molecule-co2
           - entity: sensor.co2_living_room
-            name: "CO₂ woonkamer (ppm)"
+            name: "CO₂ living room (ppm)"
           - entity: sensor.co2_bedroom
-            name: "CO₂ slaapkamer (ppm)"
+            name: "CO₂ bedroom (ppm)"
           - type: divider
           - entity: sensor.indoor_humidity
-            name: "Luchtvochtigheid (%)"
+            name: "Humidity (%)"
             icon: mdi:water-percent
           - entity: binary_sensor.humidity_too_high
-            name: "Te vochtig"
+            name: "Too humid"
             icon: mdi:water-alert
           - entity: binary_sensor.humidity_too_low
-            name: "Te droog"
+            name: "Too dry"
             icon: mdi:water-off
 
       # CO2 history
       - type: history-graph
-        title: "CO₂ afgelopen 24u"
+        title: "CO₂ last 24h"
         hours_to_show: 24
         entities:
           - entity: sensor.co2_living_room
-            name: "Woonkamer (ppm)"
+            name: "Living room (ppm)"
           - entity: sensor.co2_bedroom
-            name: "Slaapkamer (ppm)"
+            name: "Bedroom (ppm)"
 
       # Humidity history
       - type: history-graph
-        title: "Vochtigheid afgelopen 24u"
+        title: "Humidity last 24h"
         hours_to_show: 24
         entities:
           - entity: sensor.indoor_humidity
-            name: "Luchtvochtigheid (%)"
+            name: "Humidity (%)"
 
   # ════════════════════════════════════════════════════════════════════════════
-  # VIEW 4 — SYSTEEM
+  # VIEW 4 — SYSTEM
   # ════════════════════════════════════════════════════════════════════════════
-  - path: systeem
-    title: "Systeem"
+  - path: system
+    title: "System"
     icon: mdi:cog
     type: masonry
     cards:
 
       # System health summary
       - type: entities
-        title: "Systeem gezondheid"
+        title: "System health"
         entities:
           - entity: sensor.system_health_status
-            name: "Algehele status"
+            name: "Overall status"
             icon: mdi:heart-pulse
           - type: divider
           - entity: binary_sensor.modbus_available
@@ -453,10 +453,10 @@ views:
             name: "Nord Pool data"
             icon: mdi:currency-eur
           - entity: sensor.price_freshness_ok
-            name: "Prijsdata vers"
+            name: "Price data fresh"
             icon: mdi:clock-check
           - entity: binary_sensor.battery_hardware_available
-            name: "Batterij hardware"
+            name: "Battery hardware"
             icon: mdi:battery
 
       # Rate limiters
@@ -464,76 +464,76 @@ views:
         title: "Rate limiters"
         entities:
           - entity: binary_sensor.battery_change_allowed
-            name: "Batterij wijziging (5 min)"
+            name: "Battery change (5 min)"
             icon: mdi:battery-clock
           - entity: binary_sensor.alfen_change_allowed
-            name: "Alfen wijziging (10 min)"
+            name: "Alfen change (10 min)"
             icon: mdi:ev-station
           - type: divider
           - entity: input_datetime.battery_last_mode_change
-            name: "Laatste batterij modus"
+            name: "Last battery mode"
             icon: mdi:clock-outline
           - entity: input_datetime.alfen_last_change
-            name: "Laatste Alfen wijziging"
+            name: "Last Alfen change"
             icon: mdi:clock-outline
           - entity: input_datetime.heating_last_adjustment
-            name: "Laatste verwarming aanpassing"
+            name: "Last heating adjustment"
             icon: mdi:clock-outline
 
       # Pricing settings
       - type: entities
-        title: "Instellingen: prijzen"
+        title: "Settings: prices"
         entities:
           - entity: input_number.arbitrage_min_spread
-            name: "Min. arbitrage spreiding (€/kWh)"
+            name: "Min. arbitrage spread (€/kWh)"
             icon: mdi:chart-bell-curve
           - entity: input_number.network_tariff
-            name: "Nettarief (€/kWh)"
+            name: "Network tariff (€/kWh)"
             icon: mdi:transmission-tower
 
       # Heating settings
       - type: entities
-        title: "Instellingen: verwarming"
+        title: "Settings: heating"
         entities:
           - entity: input_number.heating_setback_temp
-            name: "Setback temperatuur (°C)"
+            name: "Setback temperature (°C)"
             icon: mdi:thermometer-low
           - entity: input_number.heating_cold_snap_threshold
-            name: "Koude dag drempel (°C)"
+            name: "Cold day threshold (°C)"
             icon: mdi:snowflake-thermometer
           - entity: input_number.heating_cold_snap_boost
-            name: "Koude dag boost (°C)"
+            name: "Cold day boost (°C)"
             icon: mdi:thermometer-chevron-up
 
       # Air quality settings
       - type: entities
-        title: "Instellingen: luchtkwaliteit"
+        title: "Settings: air quality"
         entities:
           - entity: input_number.co2_alert_threshold_moderate
-            name: "CO₂ matig (ppm)"
+            name: "CO₂ moderate (ppm)"
             icon: mdi:molecule-co2
           - entity: input_number.co2_alert_threshold_high
-            name: "CO₂ hoog (ppm)"
+            name: "CO₂ high (ppm)"
             icon: mdi:molecule-co2
           - entity: input_number.co2_alert_threshold_critical
-            name: "CO₂ kritisch (ppm)"
+            name: "CO₂ critical (ppm)"
             icon: mdi:alert
           - entity: input_number.humidity_high_threshold
-            name: "Vochtigheid max (%)"
+            name: "Humidity max (%)"
             icon: mdi:water-percent
           - entity: input_number.humidity_low_threshold
-            name: "Vochtigheid min (%)"
+            name: "Humidity min (%)"
             icon: mdi:water-percent-outline
 
       # Lighting settings
       - type: entities
-        title: "Instellingen: verlichting"
+        title: "Settings: lighting"
         entities:
           - entity: input_number.lighting_peak_brightness
-            name: "Dimhelderheid piekuur (%)"
+            name: "Peak hour dim brightness (%)"
             icon: mdi:brightness-5
           - entity: input_number.lighting_sleep_brightness
-            name: "Slaapstand helderheid (%)"
+            name: "Sleep mode brightness (%)"
             icon: mdi:brightness-2
 
       # Battery settings — only shown when hardware present
@@ -543,15 +543,15 @@ views:
             state: "on"
         card:
           type: entities
-          title: "Instellingen: batterij"
+          title: "Settings: battery"
           entities:
             - entity: input_number.battery_min_soc
-              name: "Minimum laadstand (%)"
+              name: "Minimum charge level (%)"
               icon: mdi:battery-low
             - entity: input_select.battery_desired_mode
-              name: "Gewenste modus"
+              name: "Desired mode"
               icon: mdi:cog
             - type: divider
             - entity: input_text.battery_last_action
-              name: "Laatste actie"
+              name: "Last action"
               icon: mdi:text-box-outline

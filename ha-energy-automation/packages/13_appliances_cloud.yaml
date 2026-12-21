@@ -108,7 +108,7 @@ automation:
   # AEG Dryer: end-of-cycle notification
   # ─────────────────────────────────────────────────────────────────────────────
   - id: aeg_dryer_cycle_finished
-    alias: "AEG Droger: cyclus klaar melding"
+    alias: "AEG Dryer: cycle finished notification"
     description: >
       Sends a push notification when the AEG dryer reports EndOfCycle.
       Uses ha-electrolux-status state sensor. Requires kill switch on.
@@ -123,9 +123,9 @@ automation:
     action:
       - service: !secret notify_target
         data:
-          title: "💨 Droger klaar"
+          title: "💨 Dryer finished"
           message: >
-            De AEG droger is klaar. Vergeet de was niet uit de droger te halen.
+            The AEG dryer has finished. Don't forget to take the laundry out.
           data:
             tag: dryer_finished
             notification_icon: "mdi:tumble-dryer-alert"
@@ -138,7 +138,7 @@ automation:
   # start capability (button entity, if your model supports it).
   # ─────────────────────────────────────────────────────────────────────────────
   - id: aeg_dryer_remote_start_cheap_window
-    alias: "AEG Droger: start op afstand in goedkoopste uren"
+    alias: "AEG Dryer: remote start during cheapest hours"
     description: >
       Triggers the AEG dryer's remote start 2 hours after the cheapest overnight
       window begins (time for the washer to finish first).
@@ -182,10 +182,10 @@ automation:
           #     entity_id: switch.droger_smart_plug
       - service: !secret notify_target
         data:
-          title: "💨 Droger gestart"
+          title: "💨 Dryer started"
           message: >
-            AEG droger gestart op afstand (2 uur na goedkoopste uur).
-            Prijs: {{ states('sensor.nord_pool_nl_current_price') | float(0) | round(3) }} €/kWh
+            AEG dryer started remotely (2 hours after cheapest hour).
+            Price: {{ states('sensor.nord_pool_nl_current_price') | float(0) | round(3) }} €/kWh
           data:
             tag: dryer_started
     mode: single
@@ -194,7 +194,7 @@ automation:
   # Siemens dishwasher: end-of-program notification
   # ─────────────────────────────────────────────────────────────────────────────
   - id: siemens_dishwasher_program_finished
-    alias: "Siemens Vaatwasser: programma klaar melding"
+    alias: "Siemens Dishwasher: program finished notification"
     description: >
       Sends a push notification when the Siemens dishwasher finishes.
       Uses Home Connect operation_state sensor. Requires kill switch on.
@@ -209,9 +209,9 @@ automation:
     action:
       - service: !secret notify_target
         data:
-          title: "🍽️ Vaatwasser klaar"
+          title: "🍽️ Dishwasher finished"
           message: >
-            De Siemens vaatwasser is klaar.
+            The Siemens dishwasher has finished.
           data:
             tag: dishwasher_finished
             notification_icon: "mdi:dishwasher-alert"
@@ -223,7 +223,7 @@ automation:
   # the user pre-selected on the dishwasher panel (door must be closed).
   # ─────────────────────────────────────────────────────────────────────────────
   - id: siemens_dishwasher_remote_start_cheap_window
-    alias: "Siemens Vaatwasser: start op afstand in goedkoopste uren"
+    alias: "Siemens Dishwasher: remote start during cheapest hours"
     description: >
       Triggers the Siemens dishwasher's Home Connect remote start when the
       cheapest overnight window begins.
@@ -256,10 +256,10 @@ automation:
           entity_id: switch.siemens_dishwasher_remote_start  # ← replace with your Home Connect remote start switch
       - service: !secret notify_target
         data:
-          title: "🍽️ Vaatwasser gestart"
+          title: "🍽️ Dishwasher started"
           message: >
-            Siemens vaatwasser gestart via Home Connect.
-            Prijs: {{ states('sensor.nord_pool_nl_current_price') | float(0) | round(3) }} €/kWh
+            Siemens dishwasher started via Home Connect.
+            Price: {{ states('sensor.nord_pool_nl_current_price') | float(0) | round(3) }} €/kWh
           data:
             tag: dishwasher_started
     mode: single
@@ -268,7 +268,7 @@ automation:
   # Siemens dishwasher: door open reminder (if left open too long)
   # ─────────────────────────────────────────────────────────────────────────────
   - id: siemens_dishwasher_door_open_reminder
-    alias: "Siemens Vaatwasser: deur open herinnering"
+    alias: "Siemens Dishwasher: door open reminder"
     description: >
       If the dishwasher door is left open for more than 10 minutes after a
       finished cycle, sends a reminder to empty it. Home Connect binary sensor.
@@ -288,8 +288,8 @@ automation:
     action:
       - service: !secret notify_target
         data:
-          title: "🍽️ Vaatwasser uitruimen?"
-          message: "Vaatwasserdeur al 10 minuten open. Vaatwasser uitruimen?"
+          title: "🍽️ Empty dishwasher?"
+          message: "Dishwasher door open for 10 minutes. Time to empty it?"
           data:
             tag: dishwasher_door_reminder
     mode: single

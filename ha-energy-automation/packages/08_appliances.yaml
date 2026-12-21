@@ -17,19 +17,19 @@
 # ── Appliance helpers ──────────────────────────────────────────────────────────
 input_boolean:
   washer_overnight_queued:
-    name: "Wasmachine: gepland voor nacht"
+    name: "Washing machine: scheduled overnight"
     icon: mdi:washing-machine
     initial: false
     # Set to true via dashboard or automation to queue washer for overnight run.
 
   dishwasher_overnight_queued:
-    name: "Vaatwasser: gepland voor nacht"
+    name: "Dishwasher: scheduled overnight"
     icon: mdi:dishwasher
     initial: false
     # Set to true via dashboard or automation to queue dishwasher for overnight run.
 
   dryer_overnight_queued:
-    name: "Droger: gepland voor nacht"
+    name: "Dryer: scheduled overnight"
     icon: mdi:tumble-dryer
     initial: false
     # Set to true via dashboard or automation to queue dryer for overnight run.
@@ -40,7 +40,7 @@ automation:
   # Washer: start during cheapest window
   # ─────────────────────────────────────────────────────────────────────────────
   - id: washer_start_cheap_window
-    alias: "Wasmachine: starten in goedkoopste uren"
+    alias: "Washing machine: start during cheapest hours"
     description: >
       Starts the washer when the cheapest overnight window begins (AIO binary sensor).
       Only if washer_overnight_queued is on and time is between 20:00-08:00.
@@ -65,13 +65,13 @@ automation:
           entity_id: input_boolean.washer_overnight_queued
       - service: switch.turn_on
         target:
-          entity_id: switch.wasmachine_smart_plug  # ← replace with your washer switch entity
+          entity_id: switch.washing_machine_smart_plug  # ← replace with your washer switch entity
       - service: !secret notify_target
         data:
-          title: "🫧 Wasmachine gestart"
+          title: "🫧 Washing machine started"
           message: >
-            Wasmachine gestart in goedkoopste uur.
-            Stroomprijs: {{ states('sensor.energy_price_all_in') | float(0) | round(3) }} €/kWh
+            Washing machine started during cheapest hour.
+            Power price: {{ states('sensor.energy_price_all_in') | float(0) | round(3) }} €/kWh
           data:
             tag: washer_started
     mode: single
@@ -80,7 +80,7 @@ automation:
   # Dishwasher: start during cheapest window
   # ─────────────────────────────────────────────────────────────────────────────
   - id: dishwasher_start_cheap_window
-    alias: "Vaatwasser: starten in goedkoopste uren"
+    alias: "Dishwasher: start during cheapest hours"
     description: >
       Starts the dishwasher when the cheapest overnight window begins.
       Only if dishwasher_overnight_queued is on and time is between 20:00-08:00.
@@ -105,13 +105,13 @@ automation:
           entity_id: input_boolean.dishwasher_overnight_queued
       - service: switch.turn_on
         target:
-          entity_id: switch.vaatwasser_smart_plug  # ← replace with your dishwasher switch entity
+          entity_id: switch.dishwasher_smart_plug  # ← replace with your dishwasher switch entity
       - service: !secret notify_target
         data:
-          title: "🍽️ Vaatwasser gestart"
+          title: "🍽️ Dishwasher started"
           message: >
-            Vaatwasser gestart in goedkoopste uur.
-            Stroomprijs: {{ states('sensor.energy_price_all_in') | float(0) | round(3) }} €/kWh
+            Dishwasher started during cheapest hour.
+            Power price: {{ states('sensor.energy_price_all_in') | float(0) | round(3) }} €/kWh
           data:
             tag: dishwasher_started
     mode: single
@@ -120,7 +120,7 @@ automation:
   # Dryer: start 2 hours after cheapest window (washer first, dryer follows)
   # ─────────────────────────────────────────────────────────────────────────────
   - id: dryer_start_after_washer
-    alias: "Droger: starten 2 uur na goedkoopste uren"
+    alias: "Dryer: start 2 hours after cheapest hours"
     description: >
       Starts the dryer 2 hours after the cheapest window begins.
       This gives the washer time to finish first.
@@ -151,13 +151,13 @@ automation:
           entity_id: input_boolean.dryer_overnight_queued
       - service: switch.turn_on
         target:
-          entity_id: switch.droger_smart_plug  # ← replace with your dryer switch entity
+          entity_id: switch.dryer_smart_plug  # ← replace with your dryer switch entity
       - service: !secret notify_target
         data:
-          title: "💨 Droger gestart"
+          title: "💨 Dryer started"
           message: >
-            Droger gestart (2 uur na wasmachine).
-            Stroomprijs: {{ states('sensor.energy_price_all_in') | float(0) | round(3) }} €/kWh
+            Dryer started (2 hours after washing machine).
+            Power price: {{ states('sensor.energy_price_all_in') | float(0) | round(3) }} €/kWh
           data:
             tag: dryer_started
     mode: single
@@ -166,7 +166,7 @@ automation:
   # Morning reset: clear all overnight queues at 09:00
   # ─────────────────────────────────────────────────────────────────────────────
   - id: appliances_morning_reset
-    alias: "Apparaten: reset planningen om 09:00"
+    alias: "Appliances: reset schedules at 09:00"
     description: >
       Clears all overnight queue booleans at 09:00 to ensure a clean state
       for the new day. Prevents appliances from starting unexpectedly if they
@@ -187,7 +187,7 @@ automation:
   # Evening prompt: remind user at 20:30 to queue appliances
   # ─────────────────────────────────────────────────────────────────────────────
   - id: appliances_evening_prompt
-    alias: "Apparaten: avondherinnering om 20:30"
+    alias: "Appliances: evening reminder at 20:30"
     description: >
       If no appliances are queued at 20:30, prompts user to queue them for
       overnight running during cheap price hours.
@@ -209,29 +209,29 @@ automation:
     action:
       - service: !secret notify_target
         data:
-          title: "🌙 Goedkoopste uren plannen"
+          title: "🌙 Schedule cheapest hours"
           message: >
-            Goedkoopste uren vanavond actief van AIO.
-            Wil je apparaten inplannen?
+            Cheapest hours tonight active from AIO.
+            Do you want to schedule appliances?
 
-            Prijs nu: {{ states('sensor.energy_price_all_in') | float(0) | round(3) }} €/kWh
-            Goedkoopste: {{ states('sensor.today_price_min') | float(0) | round(3) }} €/kWh (spot)
+            Price now: {{ states('sensor.energy_price_all_in') | float(0) | round(3) }} €/kWh
+            Cheapest: {{ states('sensor.today_price_min') | float(0) | round(3) }} €/kWh (spot)
           data:
             tag: appliance_prompt
             actions:
               - action: "QUEUE_WASHER"
-                title: "Wasmachine"
+                title: "Washing machine"
               - action: "QUEUE_DISHWASHER"
-                title: "Vaatwasser"
+                title: "Dishwasher"
               - action: "QUEUE_DRYER"
-                title: "Droger"
+                title: "Dryer"
     mode: single
 
   # ─────────────────────────────────────────────────────────────────────────────
   # Notification action handlers
   # ─────────────────────────────────────────────────────────────────────────────
   - id: appliances_notification_action_washer
-    alias: "Apparaten: actie wasmachine inplannen"
+    alias: "Appliances: action queue washing machine"
     trigger:
       - platform: event
         event_type: mobile_app_notification_action
@@ -244,7 +244,7 @@ automation:
     mode: single
 
   - id: appliances_notification_action_dishwasher
-    alias: "Apparaten: actie vaatwasser inplannen"
+    alias: "Appliances: action queue dishwasher"
     trigger:
       - platform: event
         event_type: mobile_app_notification_action
@@ -257,7 +257,7 @@ automation:
     mode: single
 
   - id: appliances_notification_action_dryer
-    alias: "Apparaten: actie droger inplannen"
+    alias: "Appliances: action queue dryer"
     trigger:
       - platform: event
         event_type: mobile_app_notification_action

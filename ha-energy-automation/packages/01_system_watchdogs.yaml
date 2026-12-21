@@ -15,45 +15,45 @@
 # ── Shared audit/cooldown helpers ──────────────────────────────────────────────
 input_text:
   system_last_alert:
-    name: "Systeem: laatste waarschuwing"
+    name: "System: last alert"
     max: 255
     icon: mdi:alert-circle-outline
 
   battery_last_action:
-    name: "Batterij: laatste actie log"
+    name: "Battery: last action log"
     max: 255
     icon: mdi:battery-sync
 
   ev_last_action:
-    name: "EV lader: laatste actie log"
+    name: "EV charger: last action log"
     max: 255
     icon: mdi:car-electric-outline
 
 input_datetime:
   last_modbus_alert:
-    name: "Modbus: tijdstip laatste melding"
+    name: "Modbus: last alert time"
     has_date: true
     has_time: true
 
   last_stale_price_notification:
-    name: "Prijzen: tijdstip laatste verouderingsmelding"
+    name: "Prices: last stale data alert time"
     has_date: true
     has_time: true
 
   last_alfen_alert:
-    name: "Alfen: tijdstip laatste sessiemelding"
+    name: "Alfen: last session alert time"
     has_date: true
     has_time: true
 
   battery_last_mode_change:
-    name: "Batterij: tijdstip laatste moduswijziging"
+    name: "Battery: last mode change time"
     has_date: true
     has_time: true
     # Rate-limit tracker — battery executor waits 5 min between Modbus writes.
     # Set to 1970-01-01 on startup to avoid blocking first legitimate write.
 
   alfen_last_change:
-    name: "Alfen: tijdstip laatste schakelactie"
+    name: "Alfen: last switch action time"
     has_date: true
     has_time: true
     # Rate-limit tracker — Alfen automations wait 10 min between enable/disable.
@@ -61,7 +61,7 @@ input_datetime:
 
 input_boolean:
   negative_price_notified:
-    name: "Negatieve prijs: notificatie verstuurd"
+    name: "Negative price: notification sent"
     icon: mdi:bell-check
     initial: false
     # Used to debounce negative price notifications — reset at midnight.
@@ -72,7 +72,7 @@ automation:
   # STARTUP — Reset rate-limit datetimes to epoch so first write is never blocked
   # ─────────────────────────────────────────────────────────────────────────────
   - id: startup_reset_rate_limiters
-    alias: "Systeem: reset snelheidsbegrenzers bij opstart"
+    alias: "System: reset rate limiters on startup"
     description: >
       On HA startup, resets battery_last_mode_change and alfen_last_change to
       1970-01-01 so the first legitimate actuation is never rate-limited.
@@ -102,7 +102,7 @@ automation:
   # MIDNIGHT — Reset negative_price_notified for new day
   # ─────────────────────────────────────────────────────────────────────────────
   - id: midnight_reset_negative_price_flag
-    alias: "Systeem: reset negatieve prijs vlag om middernacht"
+    alias: "System: reset negative price flag at midnight"
     trigger:
       - platform: time
         at: "00:00:30"
@@ -116,7 +116,7 @@ automation:
   # WATCHDOG 0 — Kill switch disabled → safe state all actuators
   # ─────────────────────────────────────────────────────────────────────────────
   - id: watchdog_kill_switch_disabled
-    alias: "Watchdog: kill switch uitgeschakeld — veilige stand"
+    alias: "Watchdog: kill switch disabled — safe state"
     description: >
       When the global kill switch (input_boolean.energy_automation_enabled) is
       turned off, immediately put all actuators in safe fallback states:
@@ -142,16 +142,16 @@ automation:
           entity_id: input_text.system_last_alert
         data:
           value: >
-            {{ now().strftime('%H:%M') }} 🔴 Kill switch uitgeschakeld — alle automaties gepauzeerd
+            {{ now().strftime('%H:%M') }} 🔴 Kill switch disabled — all automations paused
       - service: !secret notify_target
         data:
-          title: "🔴 Energie automaties uitgeschakeld"
+          title: "🔴 Energy automations disabled"
           message: >
-            De globale kill switch is uitgeschakeld.
-            Batterij ingesteld op SELF_CONSUME.
-            Alfen laden gestopt.
+            The global kill switch has been turned off.
+            Battery set to SELF_CONSUME.
+            Alfen charging stopped.
 
-            Zet de kill switch weer aan via het dashboard om automaties te hervatten.
+            Re-enable the kill switch via the dashboard to resume automations.
           data:
             tag: kill_switch
     mode: single
@@ -160,7 +160,7 @@ automation:
   # WATCHDOG 1 — SolarEdge Modbus unavailable for >10 minutes
   # ─────────────────────────────────────────────────────────────────────────────
   - id: watchdog_modbus_unavailable
-    alias: "Watchdog: SolarEdge Modbus verbinding verloren"
+    alias: "Watchdog: SolarEdge Modbus connection lost"
     description: >
       Triggers when the primary SolarEdge Modbus sensor has been unavailable
       for 10 consecutive minutes. This means the inverter Modbus TCP connection
@@ -193,7 +193,7 @@ automation:
           entity_id: input_text.system_last_alert
         data:
           value: >
-            {{ now().strftime('%H:%M') }} ⚠️ Modbus verbinding verloren — SolarEdge niet bereikbaar
+            {{ now().strftime('%H:%M') }} ⚠️ Modbus connection lost — SolarEdge unreachable
       - service: input_select.select_option
         target:
           entity_id: input_select.battery_desired_mode
@@ -201,27 +201,27 @@ automation:
           option: "SELF_CONSUME"
       - service: !secret notify_target
         data:
-          title: "⚠️ SolarEdge Modbus verbinding verloren"
+          title: "⚠️ SolarEdge Modbus connection lost"
           message: >
-            De SolarEdge omvormer is al 10 minuten niet bereikbaar via Modbus TCP.
+            The SolarEdge inverter has been unreachable via Modbus TCP for 10 minutes.
 
-            Mogelijke oorzaken:
-            • WiFi verbinding omvormer verbroken (meest waarschijnlijk)
-            • SolarEdge firmware update heeft WiFi Modbus uitgeschakeld (PERMANENT)
-            • Omvormer opnieuw opgestart
+            Possible causes:
+            • Inverter WiFi connection dropped (most likely)
+            • SolarEdge firmware update disabled WiFi Modbus (PERMANENT)
+            • Inverter restarted
 
-            ⚡ Actie: Controleer of de omvormer bereikbaar is op het lokale netwerk.
-            📋 Als dit na firmware update is: zie docs/MODBUS_PROXY.md voor oplossing.
-            🔌 Definitieve oplossing: Ethernet kabel naar de omvormer.
+            ⚡ Action: Check if the inverter is reachable on the local network.
+            📋 After a firmware update: see docs/MODBUS_PROXY.md for the fix.
+            🔌 Permanent fix: Ethernet cable to the inverter.
 
-            Batterij ingesteld op veilige stand (SELF_CONSUME).
+            Battery set to safe state (SELF_CONSUME).
           data:
             tag: modbus_unavailable
             importance: high
     mode: single
 
   - id: watchdog_modbus_recovered
-    alias: "Watchdog: SolarEdge Modbus verbinding hersteld"
+    alias: "Watchdog: SolarEdge Modbus connection restored"
     description: "Notifies when Modbus comes back after being unavailable."
     trigger:
       - platform: state
@@ -237,13 +237,13 @@ automation:
           entity_id: input_text.system_last_alert
         data:
           value: >
-            {{ now().strftime('%H:%M') }} ✅ Modbus verbinding hersteld
+            {{ now().strftime('%H:%M') }} ✅ Modbus connection restored
       - service: !secret notify_target
         data:
-          title: "✅ SolarEdge Modbus hersteld"
+          title: "✅ SolarEdge Modbus restored"
           message: >
-            De verbinding met de SolarEdge omvormer is hersteld.
-            Huidig vermogen: {{ states('sensor.solaredge_i1_ac_power') | float(0) | round(0) }} W
+            The connection to the SolarEdge inverter has been restored.
+            Current power: {{ states('sensor.solaredge_i1_ac_power') | float(0) | round(0) }} W
           data:
             tag: modbus_unavailable
     mode: single
@@ -252,7 +252,7 @@ automation:
   # WATCHDOG 2 — Alfen API session lost
   # ─────────────────────────────────────────────────────────────────────────────
   - id: watchdog_alfen_session_lost
-    alias: "Watchdog: Alfen sessie verloren"
+    alias: "Watchdog: Alfen session lost"
     description: >
       ⚠️ ALFEN SINGLE-SESSION WARNING ⚠️
       The Alfen Eve allows only ONE active HTTPS API session at a time.
@@ -285,33 +285,33 @@ automation:
           entity_id: input_text.system_last_alert
         data:
           value: >
-            {{ now().strftime('%H:%M') }} ⚠️ Alfen sessie verloren
+            {{ now().strftime('%H:%M') }} ⚠️ Alfen session lost
       - service: !secret notify_target
         data:
-          title: "⚠️ Alfen sessie verloren — Actie vereist"
+          title: "⚠️ Alfen session lost — Action required"
           message: >
-            De Alfen Eve laadpaal API sessie is verloren.
-            EV laden wordt NIET automatisch beheerd totdat dit is opgelost.
+            The Alfen Eve wallbox API session has been lost.
+            EV charging will NOT be managed automatically until this is resolved.
 
-            🔧 Oplossing:
-            1. Ga naar Instellingen → Integraties → Alfen EV Wallbox
-            2. Klik op het apparaat → Klik op "Login" knop
-            3. Wacht 30 seconden en controleer of de status hersteld is
+            🔧 Fix:
+            1. Go to Settings → Integrations → Alfen EV Wallbox
+            2. Click on the device → Click the "Login" button
+            3. Wait 30 seconds and check if the status has recovered
 
-            ⚠️ Was je de Eve Connect of 50five app aan het gebruiken?
-            Die app verbreekt de HA sessie. Sluit de app en druk op Login in HA.
+            ⚠️ Were you using the Eve Connect or 50five app?
+            That app drops the HA session. Close the app and press Login in HA.
 
-            Zie docs/ALFEN_WARNING.md voor meer informatie.
+            See docs/ALFEN_WARNING.md for more information.
           data:
             tag: alfen_session_lost
             actions:
               - action: "URI"
-                title: "Open integraties"
+                title: "Open integrations"
                 uri: "/config/integrations"
     mode: single
 
   - id: watchdog_alfen_session_recovered
-    alias: "Watchdog: Alfen sessie hersteld"
+    alias: "Watchdog: Alfen session recovered"
     description: "Notifies when Alfen API session recovers."
     trigger:
       - platform: state
@@ -329,8 +329,8 @@ automation:
     action:
       - service: !secret notify_target
         data:
-          title: "✅ Alfen sessie hersteld"
-          message: "De Alfen EV laadpaal is weer bereikbaar vanuit Home Assistant."
+          title: "✅ Alfen session restored"
+          message: "The Alfen EV wallbox is reachable from Home Assistant again."
           data:
             tag: alfen_session_lost
     mode: single
@@ -339,7 +339,7 @@ automation:
   # WATCHDOG 3 — Nord Pool price data freshness
   # ─────────────────────────────────────────────────────────────────────────────
   - id: watchdog_nordpool_stale_prices
-    alias: "Watchdog: Nord Pool prijzen zijn verouderd"
+    alias: "Watchdog: Nord Pool prices are stale"
     description: >
       Checks every hour at :15 whether the Nord Pool price sensor has been
       updated within the last 90 minutes. Stale prices could cause automations
@@ -379,21 +379,21 @@ automation:
           entity_id: input_text.system_last_alert
         data:
           value: >
-            {{ now().strftime('%H:%M') }} ⚠️ Nordpool prijzen verouderd
+            {{ now().strftime('%H:%M') }} ⚠️ Nord Pool prices are stale
       - service: !secret notify_target
         data:
-          title: "⚠️ Nord Pool prijzen zijn verouderd"
+          title: "⚠️ Nord Pool prices are stale"
           message: >
-            De energieprijzen zijn meer dan 90 minuten oud.
-            Prijsgestuurde automaties zijn tijdelijk gepauzeerd.
+            Energy prices are more than 90 minutes old.
+            Price-driven automations are temporarily paused.
 
-            Mogelijke oorzaken:
-            • Tijdelijk netwerk probleem
-            • Nord Pool API niet bereikbaar
-            • HA herstarter na netwerk probleem
+            Possible causes:
+            • Temporary network issue
+            • Nord Pool API unreachable
+            • HA restarted after a network problem
 
-            Prijzen worden normaal elke dag rond 13:00-14:00 uur gepubliceerd.
-            Als het nu later dan 15:00 is, controleer dan de Nord Pool integratie.
+            Prices are normally published each day around 13:00–14:00.
+            If it is now past 15:00, check the Nord Pool integration.
           data:
             tag: stale_prices
     mode: single

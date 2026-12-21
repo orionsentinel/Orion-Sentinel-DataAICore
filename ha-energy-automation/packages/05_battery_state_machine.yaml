@@ -32,7 +32,7 @@
 # ── State machine input ────────────────────────────────────────────────────────
 input_select:
   battery_desired_mode:
-    name: "Batterij: gewenste modus"
+    name: "Battery: desired mode"
     options:
       - SELF_CONSUME
       - GRID_CHARGE
@@ -68,25 +68,25 @@ template:
           {% set spread = states('sensor.price_spread_today') | float(0) | round(3) %}
           {% set last = states('input_text.battery_last_action') %}
           {% if mode == 'SELF_CONSUME' %}
-            Normaal — zelf verbruik (SoC: {{ soc }}%)
+            Normal — self consume (SoC: {{ soc }}%)
           {% elif mode == 'GRID_CHARGE' %}
-            Laden van net — spotprijs: {{ price }} €/kWh (SoC: {{ soc }}%)
+            Grid charging — spot price: {{ price }} €/kWh (SoC: {{ soc }}%)
           {% elif mode == 'PEAK_DISCHARGE' %}
-            Ontladen piekuur — spotprijs: {{ price }} €/kWh, spreiding: {{ spread }} €/kWh
+            Peak discharge — spot price: {{ price }} €/kWh, spread: {{ spread }} €/kWh
           {% elif mode == 'HOLD' %}
-            Wachten — batterij vasthouden voor piekuur (SoC: {{ soc }}%)
+            Holding — battery reserved for peak hour (SoC: {{ soc }}%)
           {% elif mode == 'FORCE_CHARGE' %}
-            HANDMATIG: forceer laden — {{ last }}
+            MANUAL: force charge — {{ last }}
           {% elif mode == 'FORCE_DISCHARGE' %}
-            HANDMATIG: forceer ontladen — {{ last }}
+            MANUAL: force discharge — {{ last }}
           {% else %}
-            Onbekend
+            Unknown
           {% endif %}
 
 # ── Mode executor — THE ONLY MODBUS WRITER ────────────────────────────────────
 automation:
   - id: battery_mode_executor
-    alias: "Batterij: modus uitvoerder (ENIGE Modbus schrijver)"
+    alias: "Battery: mode executor (ONLY Modbus writer)"
     description: >
       THE SINGLE WRITER: Translates input_select.battery_desired_mode to Modbus writes.
       This is the ONLY automation that writes to the SolarEdge battery Modbus registers.
@@ -128,7 +128,7 @@ automation:
                   entity_id: input_text.battery_last_action
                 data:
                   value: >
-                    {{ now().strftime('%H:%M') }} ⚠️ Modbus niet beschikbaar — schrijven overgeslagen
+                    {{ now().strftime('%H:%M') }} ⚠️ Modbus unavailable — write skipped
               # Do NOT write to Modbus. Leave current hardware state unchanged.
 
           # ── FORCE modes: bypass rate limiting ──
@@ -153,7 +153,7 @@ automation:
                   entity_id: input_text.battery_last_action
                 data:
                   value: >
-                    {{ now().strftime('%H:%M') }} HANDMATIG: {{ states('input_select.battery_desired_mode') }}
+                    {{ now().strftime('%H:%M') }} MANUAL: {{ states('input_select.battery_desired_mode') }}
               - service: select.select_option
                 target:
                   entity_id: select.solaredge_i1_storage_remote_control_command_mode
@@ -280,7 +280,7 @@ automation:
 
   # ── Startup initialisation ─────────────────────────────────────────────────
   - id: battery_mode_init_on_startup
-    alias: "Batterij: initialiseer modus bij opstart"
+    alias: "Battery: initialize mode on startup"
     description: >
       Sets battery to SELF_CONSUME on HA startup. Waits 60 seconds for all
       integrations to initialize before writing. Prevents writing to Modbus
@@ -303,5 +303,5 @@ automation:
           entity_id: input_text.battery_last_action
         data:
           value: >
-            {{ now().strftime('%H:%M') }} Opstart — SELF_CONSUME ingesteld
+            {{ now().strftime('%H:%M') }} Startup — SELF_CONSUME set
     mode: single

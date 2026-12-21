@@ -32,7 +32,7 @@
 # ── Lighting helpers ───────────────────────────────────────────────────────────
 input_boolean:
   sleep_mode:
-    name: "Slaapstand actief"
+    name: "Sleep mode active"
     icon: mdi:weather-night
     initial: false
     # Master sleep mode flag. When on:
@@ -43,7 +43,7 @@ input_boolean:
     # This boolean is checked by other packages — don't rename it.
 
   lighting_price_dimming_enabled:
-    name: "Verlichting: prijsgestuurde dimming ingeschakeld"
+    name: "Lighting: price-aware dimming enabled"
     icon: mdi:brightness-6
     initial: true
     # When on: lights dim to a lower level during expensive hours.
@@ -52,7 +52,7 @@ input_boolean:
 
 input_number:
   lighting_peak_brightness:
-    name: "Verlichting: helderheid tijdens piekuur (%)"
+    name: "Lighting: brightness during peak hour (%)"
     min: 10
     max: 80
     step: 5
@@ -64,7 +64,7 @@ input_number:
     # Note: human perception of brightness is non-linear — 60% feels like ~80%.
 
   lighting_sleep_brightness:
-    name: "Verlichting: helderheid slaapstand (%)"
+    name: "Lighting: sleep mode brightness (%)"
     min: 1
     max: 20
     step: 1
@@ -79,7 +79,7 @@ automation:
   # Sleep mode: activate at 22:30
   # ─────────────────────────────────────────────────────────────────────────────
   - id: lighting_sleep_mode_activate
-    alias: "Verlichting: slaapstand activeren om 22:30"
+    alias: "Lighting: activate sleep mode at 22:30"
     description: >
       Activates sleep_mode at 22:30. This is the central "night" trigger:
       - Tells adaptive_lighting to switch to sleep settings (deep warm, very dim)
@@ -100,13 +100,13 @@ automation:
           entity_id: input_boolean.sleep_mode
       - service: switch.turn_on
         target:
-          entity_id: switch.adaptive_lighting_slaapstand  # ← replace with your AL sleep switch
+          entity_id: switch.adaptive_lighting_sleep_mode  # ← replace with your AL sleep switch
         # This switch is created by adaptive_lighting after UI setup.
         # Its name: switch.adaptive_lighting_<your_switch_name>_sleep_mode
     mode: single
 
   - id: lighting_sleep_mode_deactivate
-    alias: "Verlichting: slaapstand deactiveren om 07:00"
+    alias: "Lighting: deactivate sleep mode at 07:00"
     description: >
       Deactivates sleep_mode at 07:00 and returns adaptive_lighting to its
       normal circadian rhythm. The AL circadian mode will gradually increase
@@ -124,14 +124,14 @@ automation:
           entity_id: input_boolean.sleep_mode
       - service: switch.turn_off
         target:
-          entity_id: switch.adaptive_lighting_slaapstand  # ← replace with your AL sleep switch
+          entity_id: switch.adaptive_lighting_sleep_mode  # ← replace with your AL sleep switch
     mode: single
 
   # ─────────────────────────────────────────────────────────────────────────────
   # Price-aware dimming: dim lights during expensive hours
   # ─────────────────────────────────────────────────────────────────────────────
   - id: lighting_dim_expensive_hour
-    alias: "Verlichting: dimmen tijdens piekuur"
+    alias: "Lighting: dim during peak hour"
     description: >
       When an expensive hour starts (top 25% of today's prices), dims all
       lights that are currently on to lighting_peak_brightness.
@@ -169,8 +169,8 @@ automation:
       - service: light.turn_on
         target:
           entity_id:
-            - light.hue_woonkamer   # ← replace with your Hue room groups
-            - light.hue_keuken      # ← replace or remove
+            - light.hue_living_room  # ← replace with your Hue room groups
+            - light.hue_kitchen     # ← replace or remove
         data:
           brightness_pct: >
             {{ states('input_number.lighting_peak_brightness') | int(60) }}
@@ -179,7 +179,7 @@ automation:
     mode: single
 
   - id: lighting_restore_after_expensive_hour
-    alias: "Verlichting: herstel na piekuur"
+    alias: "Lighting: restore after peak hour"
     description: >
       After the expensive hour ends, hands control back to adaptive_lighting
       so it can restore the appropriate circadian brightness and color temperature.
@@ -202,8 +202,8 @@ automation:
       - service: adaptive_lighting.apply
         data:
           entity_id:
-            - switch.adaptive_lighting_woonkamer  # ← replace with your AL switch names
-            - switch.adaptive_lighting_keuken     # ← replace or remove
+            - switch.adaptive_lighting_living_room  # ← replace with your AL switch names
+            - switch.adaptive_lighting_kitchen      # ← replace or remove
           transition: 30
         # Restores AL's circadian curve after the manual dim override.
         # Find your AL switch names: Developer Tools → States → filter 'switch.adaptive_lighting_'
@@ -213,7 +213,7 @@ automation:
   # Solar production: bright cool morning light when solar is producing
   # ─────────────────────────────────────────────────────────────────────────────
   - id: lighting_solar_morning_boost
-    alias: "Verlichting: zonnige ochtend — helder licht"
+    alias: "Lighting: sunny morning — bright light"
     description: >
       When solar starts producing (>500W, delayed 2 min via binary_sensor.solar_producing),
       tells adaptive_lighting to apply its current settings — which at morning time
@@ -238,6 +238,6 @@ automation:
       - service: adaptive_lighting.apply
         data:
           entity_id:
-            - switch.adaptive_lighting_woonkamer  # ← replace with your AL switch names
+            - switch.adaptive_lighting_living_room  # ← replace with your AL switch names
           transition: 60
     mode: single
