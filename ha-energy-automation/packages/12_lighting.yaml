@@ -18,7 +18,7 @@
 #   6. Presence-based: lights off when no one home (optional, needs presence sensor)
 #
 # HUE ENTITIES:
-#   Groups: light.hue_<room_name> (e.g., light.hue_woonkamer, light.hue_slaapkamer)
+#   Groups: light.hue_<room_name> (e.g., light.hue_living_room, light.hue_bedroom)
 #   Individual: light.hue_<bulb_name>
 #   Find yours: Developer Tools → States → filter 'light.hue_'
 #   Replace all  ← replace  occurrences below.
@@ -34,7 +34,6 @@ input_boolean:
   sleep_mode:
     name: "Sleep mode active"
     icon: mdi:weather-night
-    initial: false
     # Master sleep mode flag. When on:
     #   - adaptive_lighting switches to deep warm/dim sleep settings
     #   - Hallway motion lights go very dim (5% warm white)
@@ -45,7 +44,6 @@ input_boolean:
   lighting_price_dimming_enabled:
     name: "Lighting: price-aware dimming enabled"
     icon: mdi:brightness-6
-    initial: true
     # When on: lights dim to a lower level during expensive hours.
     # Only affects rooms where lights are on — doesn't turn lights on/off.
     # Does NOT apply when sleep_mode is on (already dim) or when manual override.
@@ -58,7 +56,6 @@ input_number:
     step: 5
     unit_of_measurement: "%"
     icon: mdi:brightness-5
-    initial: 60
     # Brightness level during expensive hours (default normal is 100% from AL).
     # 60% saves ~40% lighting energy during 1-2h peak windows.
     # Note: human perception of brightness is non-linear — 60% feels like ~80%.
@@ -70,7 +67,6 @@ input_number:
     step: 1
     unit_of_measurement: "%"
     icon: mdi:brightness-2
-    initial: 5
     # Brightness for hallway/safety lights during sleep mode.
 
 # ── Lighting automations ───────────────────────────────────────────────────────
@@ -100,9 +96,11 @@ automation:
           entity_id: input_boolean.sleep_mode
       - service: switch.turn_on
         target:
-          entity_id: switch.adaptive_lighting_sleep_mode  # ← replace with your AL sleep switch
+          entity_id:
+            - switch.adaptive_lighting_sleep_mode_living_room  # ← replace with your AL sleep switches
+            - switch.adaptive_lighting_sleep_mode_kitchen      # ← replace or remove
         # This switch is created by adaptive_lighting after UI setup.
-        # Its name: switch.adaptive_lighting_<your_switch_name>_sleep_mode
+        # Its name: switch.adaptive_lighting_sleep_mode_<name>
     mode: single
 
   - id: lighting_sleep_mode_deactivate
@@ -124,7 +122,9 @@ automation:
           entity_id: input_boolean.sleep_mode
       - service: switch.turn_off
         target:
-          entity_id: switch.adaptive_lighting_sleep_mode  # ← replace with your AL sleep switch
+          entity_id:
+            - switch.adaptive_lighting_sleep_mode_living_room  # ← replace with your AL sleep switches
+            - switch.adaptive_lighting_sleep_mode_kitchen      # ← replace or remove
     mode: single
 
   # ─────────────────────────────────────────────────────────────────────────────
@@ -166,16 +166,22 @@ automation:
         entity_id: binary_sensor.arbitrage_opportunity
         state: "on"
     action:
-      - service: light.turn_on
-        target:
-          entity_id:
+      # light.turn_on would switch dark rooms ON, so only lights that are on are dimmed.
+      - repeat:
+          for_each:
             - light.hue_living_room  # ← replace with your Hue room groups
             - light.hue_kitchen     # ← replace or remove
-        data:
-          brightness_pct: >
-            {{ states('input_number.lighting_peak_brightness') | int(60) }}
-          transition: 30
-        # Only affects lights that are already on — Hue ignores turn_on for off lights.
+          sequence:
+            - if:
+                - condition: template
+                  value_template: "{{ is_state(repeat.item, 'on') }}"
+              then:
+                - service: light.turn_on
+                  target:
+                    entity_id: "{{ repeat.item }}"
+                  data:
+                    brightness_pct: "{{ states('input_number.lighting_peak_brightness') | int(60) }}"
+                    transition: 30
     mode: single
 
   - id: lighting_restore_after_expensive_hour

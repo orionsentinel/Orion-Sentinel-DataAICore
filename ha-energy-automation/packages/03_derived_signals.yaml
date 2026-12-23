@@ -10,7 +10,7 @@
 #   A. Power balance and flow sensors
 #   B. Battery state signals
 #   C. Price signals and arbitrage
-#   D. EV and charging signals
+#   D. (EV signals live in 07_alfen_ev_charging.yaml)
 #   E. Decision signals (battery target SOC, charge hours needed)
 #   F. System health signals
 #   G. Rate limiting binary sensors
@@ -20,21 +20,19 @@ template:
   # ── A. Power balance and flow sensors ──────────────────────────────────────
 
   - sensor:
-      - name: "power_balance_w"
-        unique_id: power_balance_w
+      - name: "home_consumption_w"
+        unique_id: home_consumption_w
         unit_of_measurement: "W"
         device_class: power
         state_class: measurement
-        icon: mdi:scale-balance
-        # Positive = surplus (producing more than consuming)
-        # Negative = deficit (consuming more than producing)
+        icon: mdi:home-lightning-bolt
+        # What the house uses now = inverter output + grid (grid is negative when exporting).
         state: >
-          {% set solar = states('sensor.solaredge_i1_ac_power') | float(0) %}
-          {% set grid = states('sensor.homewizard_p1_active_power_w') | float(0) %}
-          {{ (solar - grid) | round(0) }}
+          {{ (states('sensor.solaredge_i1_ac_power') | float
+              + states('sensor.p1_meter_power') | float) | round(0) }}
         availability: >
-          {{ states('sensor.solaredge_i1_ac_power') not in ['unavailable', 'unknown']
-             and states('sensor.homewizard_p1_active_power_w') not in ['unavailable', 'unknown'] }}
+          {{ is_number(states('sensor.solaredge_i1_ac_power'))
+             and is_number(states('sensor.p1_meter_power')) }}
 
       - name: "solar_self_consumption_pct"
         unique_id: solar_self_consumption_pct
@@ -42,15 +40,12 @@ template:
         icon: mdi:solar-power
         state: >
           {% set solar = states('sensor.solaredge_i1_ac_power') | float(0) %}
-          {% set export = [states('sensor.homewizard_p1_active_power_w') | float(0) * -1, 0] | max %}
-          {% if solar > 50 %}
-            {{ (((solar - export) / solar) * 100) | round(1) }}
-          {% else %}
-            100
-          {% endif %}
+          {% set export = [states('sensor.p1_meter_power') | float(0) * -1, 0] | max %}
+          {{ ([(solar - export) / solar, 0] | max * 100) | round(1) }}
+        # Only meaningful while the panels produce.
         availability: >
-          {{ states('sensor.solaredge_i1_ac_power') not in ['unavailable', 'unknown']
-             and states('sensor.homewizard_p1_active_power_w') not in ['unavailable', 'unknown'] }}
+          {{ states('sensor.solaredge_i1_ac_power') | float(0) > 50
+             and states('sensor.p1_meter_power') not in ['unavailable', 'unknown'] }}
 
   # ── B. Battery state signals ────────────────────────────────────────────────
 
@@ -80,7 +75,7 @@ template:
       - name: "battery_energy_available_kwh"
         unique_id: battery_energy_available_kwh
         unit_of_measurement: "kWh"
-        device_class: energy
+        device_class: energy_storage
         state_class: measurement
         icon: mdi:battery-medium
         # Available energy above minimum SOC. Usable capacity = 9.7 kWh.
@@ -125,9 +120,9 @@ template:
         unique_id: exporting_to_grid
         icon: mdi:transmission-tower-export
         state: >
-          {{ states('sensor.homewizard_p1_active_power_w') | float(0) < -50 }}
+          {{ states('sensor.p1_meter_power') | float(0) < -50 }}
         availability: >
-          {{ states('sensor.homewizard_p1_active_power_w') not in ['unavailable', 'unknown'] }}
+          {{ states('sensor.p1_meter_power') not in ['unavailable', 'unknown'] }}
 
   # ── C. Price signals and arbitrage ─────────────────────────────────────────
 
@@ -135,41 +130,35 @@ template:
       - name: "price_spread_today"
         unique_id: price_spread_today
         unit_of_measurement: "€/kWh"
-        device_class: monetary
+        state_class: measurement
         icon: mdi:chart-bell-curve-cumulative
-        # Today's price spread = max - min spot price.
-        # Guards battery arbitrage — only cycle if spread > arbitrage_min_spread.
+        # Most expensive minus cheapest hour of today (spot, excl. VAT).
         state: >
-          {% set prices = state_attr('sensor.nord_pool_nl_current_price', 'today') %}
-          {% if prices and prices | length > 0 %}
-            {% set vals = prices | map('float', 0) | list %}
-            {{ ((vals | max) - (vals | min)) | round(5) }}
-          {% else %}
-            0
-          {% endif %}
+          {{ (states('sensor.today_price_max') | float - states('sensor.today_price_min') | float) | round(5) }}
         availability: >
-          {{ state_attr('sensor.nord_pool_nl_current_price', 'today') is not none
-             and states('sensor.price_freshness_ok') == 'true' }}
+          {{ is_number(states('sensor.today_price_max')) and is_number(states('sensor.today_price_min')) }}
 
-      - name: "daily_energy_cost_eur"
-        unique_id: daily_energy_cost_eur
-        unit_of_measurement: "€"
+  # Real import cost: every kWh the P1 meter counts x the all-in price at that moment.
+  # Nothing is added while the meter or the price is unavailable.
+  - triggers:
+      - trigger: state
+        entity_id: sensor.p1_meter_energy_import
+    conditions:
+      - "{{ trigger.from_state is not none and trigger.to_state is not none }}"
+      - "{{ is_number(trigger.from_state.state) and is_number(trigger.to_state.state) }}"
+      - "{{ trigger.to_state.state | float > trigger.from_state.state | float }}"
+      - "{{ is_number(states('sensor.energy_price_all_in')) }}"
+    sensor:
+      - name: "grid_import_cost_total"
+        unique_id: grid_import_cost_total
+        unit_of_measurement: "EUR"
         device_class: monetary
-        state_class: total_increasing
+        state_class: total
         icon: mdi:cash-multiple
-        # Approximation: daily grid import kWh × average all-in price today.
-        # Not perfectly accurate (price varies hourly) but useful for trend monitoring.
         state: >
-          {% set import_kwh = states('sensor.daily_grid_import') | float(0) %}
-          {% set avg_price = states('sensor.today_price_avg') | float(0) %}
-          {% set eb = 0.1228 %}
-          {% set network = states('input_number.network_tariff') | float(0.04) %}
-          {% set vat = 1.21 %}
-          {% set all_in_avg = (avg_price + eb + network) * vat %}
-          {{ (import_kwh * all_in_avg) | round(2) }}
-        availability: >
-          {{ states('sensor.daily_grid_import') not in ['unavailable', 'unknown']
-             and states('sensor.today_price_avg') not in ['unavailable', 'unknown'] }}
+          {{ (this.state | float(0)
+              + (trigger.to_state.state | float - trigger.from_state.state | float)
+              * states('sensor.energy_price_all_in') | float) | round(5) }}
 
   - binary_sensor:
       - name: "arbitrage_opportunity"
@@ -183,76 +172,6 @@ template:
         # True = today's price spread is large enough to justify battery cycling.
         # Battery GRID_CHARGE and PEAK_DISCHARGE rules check this before acting.
         # Exception: negative prices always trigger GRID_CHARGE regardless of spread.
-
-  # ── D. EV and charging signals ──────────────────────────────────────────────
-
-  - sensor:
-      - name: "ev_soc_display"
-        unique_id: ev_soc_display
-        unit_of_measurement: "%"
-        icon: mdi:car-electric
-        # Shows Tesla SOC if available, otherwise shows manual input.
-        # ⚠️ NEVER use this as primary signal for charging decisions.
-        # Only use for display and notification messages.
-        state: >
-          {% set tesla = states('sensor.tesla_battery_level') %}
-          {% if tesla not in ['unavailable', 'unknown', 'none'] %}
-            {{ tesla | int(0) }}
-          {% else %}
-            {{ states('input_number.ev_soc_manual') | int(0) }}
-          {% endif %}
-        attributes:
-          source: >
-            {% if states('sensor.tesla_battery_level') not in ['unavailable', 'unknown', 'none'] %}
-              tesla_cloud
-            {% else %}
-              manual_input
-            {% endif %}
-
-      - name: "ev_charge_hours_needed"
-        unique_id: ev_charge_hours_needed
-        unit_of_measurement: "h"
-        icon: mdi:clock-plus
-        # Estimated hours to charge from current SOC to target SOC.
-        # Used by EV scheduler to determine charge window length.
-        # Formula: (target - current) / 100 × capacity_kWh / charger_kW
-        state: >
-          {% set soc = states('sensor.ev_soc_display') | float(0) %}
-          {% set target = states('input_number.ev_target_soc') | float(80) %}
-          {% set capacity = states('input_number.ev_battery_capacity_kwh') | float(75) %}
-          {% set charger_kw = states('input_number.ev_charger_power_kw') | float(11) %}
-          {% set pct_needed = [target - soc, 0] | max %}
-          {% if charger_kw > 0 %}
-            {{ (pct_needed / 100 * capacity / charger_kw) | round(1) }}
-          {% else %}
-            0
-          {% endif %}
-
-  - binary_sensor:
-      - name: "alfen_car_connected"
-        unique_id: alfen_car_connected
-        device_class: plug
-        state: >
-          {% set status = states('sensor.alfen_wallbox_status_code') %}
-          {{ status not in ['unavailable', 'unknown', 'A', 'A1', 'A2'] }}
-        # Status A = no vehicle. B/C/D/E = vehicle present.
-
-      - name: "ev_actually_charging"
-        unique_id: ev_actually_charging
-        device_class: battery_charging
-        state: >
-          {{ states('sensor.alfen_wallbox_active_power_total') | float(0) > 200 }}
-        availability: >
-          {{ states('sensor.alfen_wallbox_active_power_total') not in ['unavailable', 'unknown'] }}
-
-      - name: "ev_needs_emergency_charge"
-        unique_id: ev_needs_emergency_charge
-        icon: mdi:car-emergency
-        state: >
-          {% set soc = states('sensor.ev_soc_display') | float(100) %}
-          {% set min_soc = states('input_number.ev_minimum_soc') | float(20) %}
-          {% set connected = is_state('binary_sensor.alfen_car_connected', 'on') %}
-          {{ connected and soc < min_soc }}
 
   # ── E. Decision signals ─────────────────────────────────────────────────────
 
@@ -289,13 +208,13 @@ template:
             {% set spread = states('sensor.price_spread_today') | float(0) %}
             {% set min_spread = states('input_number.arbitrage_min_spread') | float(0.10) %}
             {% if is_negative %}
-              Negatieve prijs — maximaal laden
+              Negative price — charge as much as possible
             {% elif forecast == 'cloudy' and spread >= min_spread %}
-              Bewolkt + hoge spreiding — extra laden voor arbitrage
+              Cloudy + large price spread — charge extra
             {% elif forecast == 'sunny' %}
-              Zonnig voorspeld — beperkt laden, zon vult op
+              Sunny forecast — limited grid charging, solar will fill it
             {% else %}
-              Gemiddeld scenario
+              Average day
             {% endif %}
 
   # ── F. System health signals ────────────────────────────────────────────────
@@ -308,18 +227,19 @@ template:
           {% set modbus_ok = is_state('binary_sensor.modbus_available', 'on') %}
           {% set p1_ok = is_state('binary_sensor.p1_available', 'on') %}
           {% set price_ok = states('sensor.price_freshness_ok') == 'true' %}
-          {% set alfen_ok = is_state('binary_sensor.alfen_wallbox_https_api_login_status', 'on') %}
+          {# 'unknown' = no Alfen charger installed #}
+          {% set alfen_ok = states('binary_sensor.alfen_wallbox_https_api_login_status') in ['on', 'unknown'] %}
           {% set automation_on = is_state('input_boolean.energy_automation_enabled', 'on') %}
           {% if not automation_on %}
-            GESTOPT
+            STOPPED
           {% elif not modbus_ok %}
-            FOUT_MODBUS
+            ERROR_MODBUS
           {% elif not p1_ok %}
-            FOUT_P1
+            ERROR_P1
           {% elif not price_ok %}
-            FOUT_PRIJZEN
+            ERROR_PRICES
           {% elif not alfen_ok %}
-            WAARSCHUWING_ALFEN
+            WARNING_ALFEN
           {% else %}
             OK
           {% endif %}
@@ -349,25 +269,14 @@ template:
         unique_id: battery_change_allowed
         icon: mdi:battery-clock
         state: >
-          {% set last = states('input_datetime.battery_last_mode_change') %}
-          {% if last in ['unknown', 'unavailable', 'none', '1970-01-01 00:00:00'] %}
-            true
-          {% else %}
-            {{ (now() - strptime(last, '%Y-%m-%d %H:%M:%S')).total_seconds() > 300 }}
-          {% endif %}
+          {{ as_timestamp(now()) - state_attr('input_datetime.battery_last_mode_change', 'timestamp') | float(0) > 300 }}
         # True = at least 5 minutes since last battery mode change.
         # Battery executor checks this before writing to Modbus.
         # FORCE modes bypass this check (handled in executor logic).
 
-      - name: "alfen_change_allowed"
-        unique_id: alfen_change_allowed
-        icon: mdi:ev-station
-        state: >
-          {% set last = states('input_datetime.alfen_last_change') %}
-          {% if last in ['unknown', 'unavailable', 'none', '1970-01-01 00:00:00'] %}
-            true
-          {% else %}
-            {{ (now() - strptime(last, '%Y-%m-%d %H:%M:%S')).total_seconds() > 600 }}
-          {% endif %}
-        # True = at least 10 minutes since last Alfen enable/disable.
-        # Protects EEPROM from excessive write cycles. See docs/ALFEN_WARNING.md.
+utility_meter:
+  daily_energy_cost_eur:
+    source: sensor.grid_import_cost_total
+    cycle: daily
+    name: "Daily energy cost eur"
+    net_consumption: true  # the total can fall while the all-in price is negative

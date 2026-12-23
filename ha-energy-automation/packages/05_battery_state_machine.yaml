@@ -16,15 +16,11 @@
 # PRIORITY (highest to lowest):
 #   FORCE_DISCHARGE > FORCE_CHARGE > GRID_CHARGE > PEAK_DISCHARGE > HOLD > SELF_CONSUME
 #
-# RATE LIMITING: The executor waits 5 minutes between Modbus writes.
-# FORCE modes (FORCE_CHARGE, FORCE_DISCHARGE) bypass rate limiting.
-# This prevents excessive Modbus writes from rapid state transitions.
+# RATE LIMITING: normal modes wait until 5 minutes after the previous write.
+# FORCE modes are sent at once.
 #
-# HOLD MODE: Maps to "Maximize Self Consumption" — battery charges from solar
-# but does NOT actively discharge to cover household load. This is the correct
-# behavior for holding battery charge (e.g. before a peak price window).
-# v2 BUG FIX: v2 incorrectly mapped HOLD → "Charge from PV" which stopped
-# solar charging. The correct mode is "Maximize Self Consumption".
+# HOLD: "Charge from Solar Power" — solar still charges the battery, but it does not
+# discharge. ("Maximize Self Consumption" would discharge it into the house.)
 #
 # See docs/BATTERY_STATE_MACHINE.md for full architecture documentation.
 # ──────────────────────────────────────────────────────────────────────────────
@@ -51,9 +47,9 @@ input_select:
     # HOLD:         Battery charges from solar but does NOT discharge.
     #               Use before expected peak price window.
     # FORCE_CHARGE: Override — charge from grid regardless of price.
-    #               Set manually via scripts/battery_mode_override.yaml.
-    # FORCE_DISCHARGE: Override — discharge battery regardless of price/SOC.
-    #               USE WITH CAUTION — bypasses minimum SOC check.
+    #               Set manually via 16_battery_manual_control.yaml.
+    # FORCE_DISCHARGE: Override — discharge and export regardless of price.
+    #               Set manually via 16_battery_manual_control.yaml.
 
 # ── State reason sensor ────────────────────────────────────────────────────────
 template:
@@ -84,224 +80,94 @@ template:
           {% endif %}
 
 # ── Mode executor — THE ONLY MODBUS WRITER ────────────────────────────────────
+# Entity and option names come from the SolarEdge Modbus Multi source code. This has
+# NOT been tried on a real battery: test it with the kill switch at hand.
+# Requires "storage control" enabled in that integration, and "AC Charge Policy" =
+# "Always Allowed" for charging from the grid.
 automation:
   - id: battery_mode_executor
     alias: "Battery: mode executor (ONLY Modbus writer)"
     description: >
-      THE SINGLE WRITER: Translates input_select.battery_desired_mode to Modbus writes.
-      This is the ONLY automation that writes to the SolarEdge battery Modbus registers.
-
-      Rate limiting: waits 5 minutes between writes UNLESS mode is FORCE_CHARGE or
-      FORCE_DISCHARGE (manual overrides bypass rate limiting for responsiveness).
-
-      Safety: checks modbus_available and battery_hardware_available before writing.
-      If unavailable: logs warning, does NOT write to Modbus, leaves current state.
-
-      Modbus mode mapping:
-        SELF_CONSUME   → Maximize Self Consumption
-        GRID_CHARGE    → Charge from Grid
-        PEAK_DISCHARGE → Maximize Self Consumption (with forced discharge — SolarEdge handles)
-        HOLD           → Maximize Self Consumption (charges from solar, no active discharge)
-        FORCE_CHARGE   → Charge from Grid
-        FORCE_DISCHARGE → Maximize Self Consumption (manual discharge via script)
+      Translates input_select.battery_desired_mode into the SolarEdge storage command.
+      Normal modes wait until 5 minutes after the previous write; FORCE modes do not.
+      A newer request replaces a waiting one, so no request is lost.
+      The command is repeated every hour. If Home Assistant stops, the inverter
+      returns to Maximize Self Consumption by itself within 4 hours.
     trigger:
       - platform: state
         entity_id: input_select.battery_desired_mode
+      - platform: state
+        entity_id: binary_sensor.battery_hardware_available
+        to: "on"
+      - platform: time_pattern
+        minutes: "20"
+        id: repeat
+    condition:
+      - condition: template
+        value_template: >
+          {{ trigger.id != 'repeat' or not is_state('input_select.battery_desired_mode', 'SELF_CONSUME') }}
     action:
-      - choose:
-          # ── SAFETY CHECK: Modbus or battery unavailable ──
-          - conditions:
-              - condition: template
-                value_template: >
-                  {{ not is_state('binary_sensor.modbus_available', 'on')
-                     or not is_state('binary_sensor.battery_hardware_available', 'on') }}
-            sequence:
-              - service: system_log.write
-                data:
-                  level: warning
-                  message: >
-                    Battery mode executor: skipped Modbus write —
-                    modbus_available={{ states('binary_sensor.modbus_available') }},
-                    battery_available={{ states('binary_sensor.battery_hardware_available') }}
-              - service: input_text.set_value
-                target:
-                  entity_id: input_text.battery_last_action
-                data:
-                  value: >
-                    {{ now().strftime('%H:%M') }} ⚠️ Modbus unavailable — write skipped
-              # Do NOT write to Modbus. Leave current hardware state unchanged.
-
-          # ── FORCE modes: bypass rate limiting ──
-          - conditions:
-              - condition: template
-                value_template: >
-                  {{ states('input_select.battery_desired_mode') in ['FORCE_CHARGE', 'FORCE_DISCHARGE'] }}
-              - condition: state
-                entity_id: binary_sensor.modbus_available
-                state: "on"
-              - condition: state
-                entity_id: binary_sensor.battery_hardware_available
-                state: "on"
-            sequence:
-              - service: input_datetime.set_datetime
-                target:
-                  entity_id: input_datetime.battery_last_mode_change
-                data:
-                  datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
-              - service: input_text.set_value
-                target:
-                  entity_id: input_text.battery_last_action
-                data:
-                  value: >
-                    {{ now().strftime('%H:%M') }} MANUAL: {{ states('input_select.battery_desired_mode') }}
-              - service: select.select_option
-                target:
-                  entity_id: select.solaredge_i1_storage_remote_control_command_mode
-                data:
-                  option: "Remote Control"
-              - delay: "00:00:02"
-              - choose:
-                  - conditions:
-                      - condition: state
-                        entity_id: input_select.battery_desired_mode
-                        state: "FORCE_CHARGE"
-                    sequence:
-                      - service: select.select_option
-                        target:
-                          entity_id: select.solaredge_i1_storage_default_mode
-                        data:
-                          option: "Charge from Grid"
-                  - conditions:
-                      - condition: state
-                        entity_id: input_select.battery_desired_mode
-                        state: "FORCE_DISCHARGE"
-                    sequence:
-                      - service: select.select_option
-                        target:
-                          entity_id: select.solaredge_i1_storage_default_mode
-                        data:
-                          option: "Maximize Self Consumption"
-                      # Note: forced discharge is managed externally (script sets Modbus discharge power)
-
-          # ── NORMAL modes: apply rate limiting ──
-          - conditions:
-              - condition: state
-                entity_id: binary_sensor.modbus_available
-                state: "on"
-              - condition: state
-                entity_id: binary_sensor.battery_hardware_available
-                state: "on"
-              - condition: state
-                entity_id: binary_sensor.battery_change_allowed
-                state: "on"
-            sequence:
-              - service: input_datetime.set_datetime
-                target:
-                  entity_id: input_datetime.battery_last_mode_change
-                data:
-                  datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
-              - service: input_text.set_value
-                target:
-                  entity_id: input_text.battery_last_action
-                data:
-                  value: >
-                    {{ now().strftime('%H:%M') }} → {{ states('input_select.battery_desired_mode') }}
-              - service: select.select_option
-                target:
-                  entity_id: select.solaredge_i1_storage_remote_control_command_mode
-                data:
-                  option: "Remote Control"
-              - delay: "00:00:02"
-              - choose:
-                  - conditions:
-                      - condition: state
-                        entity_id: input_select.battery_desired_mode
-                        state: "SELF_CONSUME"
-                    sequence:
-                      - service: select.select_option
-                        target:
-                          entity_id: select.solaredge_i1_storage_default_mode
-                        data:
-                          option: "Maximize Self Consumption"
-
-                  - conditions:
-                      - condition: state
-                        entity_id: input_select.battery_desired_mode
-                        state: "GRID_CHARGE"
-                    sequence:
-                      - service: select.select_option
-                        target:
-                          entity_id: select.solaredge_i1_storage_default_mode
-                        data:
-                          option: "Charge from Grid"
-
-                  - conditions:
-                      - condition: state
-                        entity_id: input_select.battery_desired_mode
-                        state: "PEAK_DISCHARGE"
-                    sequence:
-                      - service: select.select_option
-                        target:
-                          entity_id: select.solaredge_i1_storage_default_mode
-                        data:
-                          option: "Maximize Self Consumption"
-                      # SolarEdge "Maximize Self Consumption" will discharge during peak loads.
-
-                  - conditions:
-                      - condition: state
-                        entity_id: input_select.battery_desired_mode
-                        state: "HOLD"
-                    sequence:
-                      - service: select.select_option
-                        target:
-                          entity_id: select.solaredge_i1_storage_default_mode
-                        data:
-                          option: "Maximize Self Consumption"
-                      # HOLD = battery charges from solar but does NOT actively discharge.
-                      # "Maximize Self Consumption" is correct: solar charges battery,
-                      # but battery won't discharge unless home consumption exceeds solar.
-                      # This holds SOC steady for use during upcoming peak hour.
-                      # v2 BUG FIX: was incorrectly "Charge from PV" (stops all charging).
-
-          # ── RATE LIMITED: write skipped ──
-          - conditions:
-              - condition: state
-                entity_id: binary_sensor.battery_change_allowed
-                state: "off"
-            sequence:
-              - service: system_log.write
-                data:
-                  level: info
-                  message: >
-                    Battery mode executor: rate limited — last change <5 min ago.
-                    Requested: {{ states('input_select.battery_desired_mode') }}
-    mode: queued
-    max: 3
-
-  # ── Startup initialisation ─────────────────────────────────────────────────
-  - id: battery_mode_init_on_startup
-    alias: "Battery: initialize mode on startup"
-    description: >
-      Sets battery to SELF_CONSUME on HA startup. Waits 60 seconds for all
-      integrations to initialize before writing. Prevents writing to Modbus
-      before the SolarEdge integration has fully connected.
-    trigger:
-      - platform: homeassistant
-        event: start
-    action:
-      - delay: "00:01:00"
-      - condition: state
-        entity_id: binary_sensor.modbus_available
-        state: "on"
-      - service: input_select.select_option
+      - variables:
+          mode: "{{ states('input_select.battery_desired_mode') }}"
+          command: >
+            {{ {'SELF_CONSUME': 'Maximize Self Consumption',
+                'GRID_CHARGE': 'Charge from Solar Power and Grid',
+                'FORCE_CHARGE': 'Charge from Solar Power and Grid',
+                'PEAK_DISCHARGE': 'Discharge to Minimize Import',
+                'FORCE_DISCHARGE': 'Discharge to Maximize Export',
+                'HOLD': 'Charge from Solar Power'}[mode] }}
+      - if:
+          - condition: template
+            value_template: "{{ not is_state('binary_sensor.battery_hardware_available', 'on') }}"
+        then:
+          - service: system_log.write
+            data:
+              level: warning
+              message: "Battery mode {{ mode }} not sent: battery not reachable."
+          - service: input_text.set_value
+            target:
+              entity_id: input_text.battery_last_action
+            data:
+              value: "{{ now().strftime('%H:%M') }} ⚠️ Battery not reachable — {{ mode }} not sent"
+          - stop: "Battery not reachable"
+      - if:
+          - condition: template
+            value_template: "{{ mode not in ['FORCE_CHARGE', 'FORCE_DISCHARGE'] }}"
+        then:
+          - wait_template: "{{ is_state('binary_sensor.battery_change_allowed', 'on') }}"
+            timeout: "00:10:00"
+            continue_on_timeout: false
+      - service: select.select_option
         target:
-          entity_id: input_select.battery_desired_mode
+          entity_id: select.solaredge_i1_storage_control_mode
         data:
-          option: "SELF_CONSUME"
+          option: "Remote Control"
+      - wait_template: "{{ has_value('select.solaredge_i1_storage_command_mode') }}"
+        timeout: "00:01:00"
+        continue_on_timeout: false
+      - service: select.select_option
+        target:
+          entity_id: select.solaredge_i1_storage_default_mode
+        data:
+          option: "Maximize Self Consumption"
+      - service: number.set_value
+        target:
+          entity_id: number.solaredge_i1_storage_command_timeout
+        data:
+          value: 14400
+      - service: select.select_option
+        target:
+          entity_id: select.solaredge_i1_storage_command_mode
+        data:
+          option: "{{ command }}"
+      - service: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.battery_last_mode_change
+        data:
+          datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
       - service: input_text.set_value
         target:
           entity_id: input_text.battery_last_action
         data:
-          value: >
-            {{ now().strftime('%H:%M') }} Startup — SELF_CONSUME set
-    mode: single
+          value: "{{ now().strftime('%H:%M') }} → {{ mode }} ({{ command }})"
+    mode: restart

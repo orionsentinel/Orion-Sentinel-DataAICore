@@ -23,7 +23,7 @@ Tests system behavior when one or more critical sensors become unavailable. The 
 - `binary_sensor.modbus_available = off`
 - `binary_sensor.battery_hardware_available = off`
 - `binary_sensor.missing_data_flag = on`
-- `sensor.system_health_status = FOUT_MODBUS`
+- `sensor.system_health_status = ERROR_MODBUS`
 
 **Expected after 10 minutes:**
 - `watchdog_modbus_unavailable` fires (10-min delay)
@@ -34,13 +34,13 @@ Tests system behavior when one or more critical sensors become unavailable. The 
 **Expected: mode executor when Modbus unavailable:**
 - If a rule automation writes a new mode → executor triggers
 - Executor checks `binary_sensor.modbus_available = off`
-- Executor logs warning: "Modbus niet beschikbaar — schrijven overgeslagen"
+- Executor logs warning: "Battery not reachable — ... not sent"
 - No Modbus writes are made
 
 **Verify:**
 ```
-System Log → "Battery mode executor: skipped Modbus write — modbus_available=off"
-input_text.battery_last_action → "⚠️ Modbus niet beschikbaar — schrijven overgeslagen"
+System Log → "Battery mode executor: Battery mode ... not sent: battery not reachable"
+input_text.battery_last_action → "⚠️ Battery not reachable — ... not sent"
 Mobile: notification received
 ```
 
@@ -63,7 +63,7 @@ Mobile: notification received
 - `binary_sensor.is_cheap_hour = false` (guard)
 - `binary_sensor.is_expensive_hour = false` (guard)
 - `binary_sensor.is_negative_price = false` (guard)
-- `sensor.system_health_status = FOUT_PRIJZEN`
+- `sensor.system_health_status = ERROR_PRICES`
 
 **Expected: no price-triggered mode changes while stale:**
 - `battery_grid_charge_cheap_price` condition `price_freshness_ok = true` → fails → no action
@@ -72,7 +72,7 @@ Mobile: notification received
 
 **Expected after next :15 (if still stale > 90 min):**
 - `watchdog_nordpool_stale_prices` fires
-- Mobile notification: "Nord Pool prijzen zijn verouderd"
+- Mobile notification: "Nord Pool prices are missing"
 - Cooldown: no repeat for 2 hours
 
 **Verify:**
@@ -94,7 +94,7 @@ Mobile: notification received once, then quiet for 2h
 
 **Expected after 1 minute:**
 - `watchdog_alfen_session_lost` fires
-- Mobile notification: "Alfen sessie verloren — Actie vereist"
+- Mobile notification: "Alfen session lost — Action required"
 - Notification includes deep link to integrations page
 - `input_datetime.last_alfen_alert` updates
 
@@ -105,11 +105,11 @@ Mobile: notification received once, then quiet for 2h
 **Recovery (press Login in Alfen integration):**
 - `binary_sensor.alfen_wallbox_https_api_login_status = on`
 - `watchdog_alfen_session_recovered` fires (if `last_alfen_alert` was recent)
-- Mobile notification: "Alfen sessie hersteld"
+- Mobile notification: "Alfen session restored"
 
 **Verify:**
 ```
-Mobile: "Alfen sessie verloren" notification with deep link
+Mobile: "Alfen session lost" notification with deep link
 watchdog_alfen_session_recovered fires after login
 ```
 
@@ -150,8 +150,8 @@ Automation Traces → battery_mode_init_on_startup → Success (if Modbus availa
 - `input_select.battery_desired_mode` → SELF_CONSUME
 - `switch.alfen_wallbox_availability_manager` → off
 - `input_text.system_last_alert` updates
-- Mobile notification: "Energie automaties uitgeschakeld"
-- `sensor.system_health_status = GESTOPT`
+- Mobile notification: "Energy automations disabled"
+- `sensor.system_health_status = STOPPED`
 
 **Expected while kill switch off:**
 - All package 05-09 automations that check kill switch → do NOT act
@@ -167,7 +167,7 @@ Automation Traces → battery_mode_init_on_startup → Success (if Modbus availa
 watchdog_kill_switch_disabled → Success
 input_select.battery_desired_mode = SELF_CONSUME
 switch.alfen_wallbox_availability_manager = off
-sensor.system_health_status = GESTOPT
+sensor.system_health_status = STOPPED
 Mobile: notification received
 ```
 

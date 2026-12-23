@@ -1,7 +1,7 @@
 ---
 # 04_solaredge.yaml
 # ──────────────────────────────────────────────────────────────────────────────
-# LAYER 1: Raw data ingestion — SolarEdge Modbus Multi + HomeWizard P1 + Alfen
+# LAYER 1: Raw data ingestion — SolarEdge Modbus Multi + HomeWizard P1
 #
 # This file contains ONLY raw pass-through sensors and availability binary
 # sensors. No computed or derived values belong here.
@@ -30,16 +30,8 @@ template:
         unique_id: p1_available
         device_class: connectivity
         state: >
-          {{ states('sensor.homewizard_p1_active_power_w') not in ['unavailable', 'unknown'] }}
+          {{ states('sensor.p1_meter_power') not in ['unavailable', 'unknown'] }}
         # HomeWizard P1 meter availability.
-
-      - name: "alfen_available"
-        unique_id: alfen_available
-        device_class: connectivity
-        state: >
-          {{ states('sensor.alfen_wallbox_status_code') not in ['unavailable', 'unknown']
-             and is_state('binary_sensor.alfen_wallbox_https_api_login_status', 'on') }}
-        # Alfen is available only when both the sensor reads and the session is active.
 
       - name: "battery_hardware_available"
         unique_id: battery_hardware_available
@@ -54,43 +46,31 @@ template:
 # These create energy_kwh sensors that reset daily/monthly for billing/tracking.
 utility_meter:
   daily_solar_production:
-    source: sensor.solaredge_i1_ac_energy_kwh
+    source: sensor.solaredge_i1_ac_energy
     cycle: daily
-    name: "Dagelijkse zonneproductie"
+    name: "Daily solar production"
 
   monthly_solar_production:
-    source: sensor.solaredge_i1_ac_energy_kwh
+    source: sensor.solaredge_i1_ac_energy
     cycle: monthly
-    name: "Maandelijkse zonneproductie"
+    name: "Monthly solar production"
 
   daily_grid_import:
-    source: sensor.homewizard_p1_total_power_import_kwh
+    source: sensor.p1_meter_energy_import
     cycle: daily
-    name: "Dagelijks netimport"
+    name: "Daily grid import"
 
   monthly_grid_import:
-    source: sensor.homewizard_p1_total_power_import_kwh
+    source: sensor.p1_meter_energy_import
     cycle: monthly
-    name: "Maandelijks netimport"
+    name: "Monthly grid import"
 
   daily_grid_export:
-    source: sensor.homewizard_p1_total_power_export_kwh
+    source: sensor.p1_meter_energy_export
     cycle: daily
-    name: "Dagelijks netexport"
+    name: "Daily grid export"
 
   monthly_grid_export:
-    source: sensor.homewizard_p1_total_power_export_kwh
+    source: sensor.p1_meter_energy_export
     cycle: monthly
-    name: "Maandelijks netexport"
-
-  daily_ev_charged:
-    source: sensor.alfen_wallbox_energy_total_kwh
-    cycle: daily
-    name: "Dagelijks EV geladen"
-    # Must use total (monotonically increasing) — NOT session_kwh which resets per session.
-    # Utility meter would report negative values on session reset if session_kwh were used.
-
-  monthly_ev_charged:
-    source: sensor.alfen_wallbox_energy_total_kwh
-    cycle: monthly
-    name: "Maandelijks EV geladen"
+    name: "Monthly grid export"

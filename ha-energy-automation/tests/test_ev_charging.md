@@ -1,10 +1,10 @@
 # EV Charging Tests
 
-Manual test procedures for `06_alfen_ev_charging.yaml`.
+Manual test procedures for `07_alfen_ev_charging.yaml`.
 
 **Prerequisites:**
 - `binary_sensor.alfen_wallbox_https_api_login_status` = `on`
-- `sensor.alfen_wallbox_status` not `unavailable`
+- `sensor.alfen_wallbox_status_code_socket_1` not `unavailable`
 - `input_boolean.ev_smart_charging_enabled` = `on`
 
 ---
@@ -23,7 +23,7 @@ Manual test procedures for `06_alfen_ev_charging.yaml`.
 - `binary_sensor.ev_cheap_charging_now` = `on`
 - `automation.ev_start_charging_cheap_window` fires
 - `switch.alfen_wallbox_availability_manager` = `on`
-- `sensor.alfen_wallbox_active_power_total` > 0 (car starts drawing power)
+- `sensor.alfen_wallbox_active_power_total_socket_1` > 0 (car starts drawing power)
 - Notification received on phone
 
 **Reset:**
@@ -123,8 +123,8 @@ the charger keeps running (safe default — don't stop charging on bad data).
 **Expected:**
 - `automation.ev_start_solar_excess_absorption` fires
 - `switch.alfen_wallbox_availability_manager` = `on`
-- Notification received: "EV laden met zonne-overschot"
-- `sensor.alfen_wallbox_active_power_total` > 0
+- Notification received: "Solar charging"
+- `sensor.alfen_wallbox_active_power_total_socket_1` > 0
 
 **Simulate if no solar available:**
 1. Go to **Developer Tools → Automations**
@@ -147,8 +147,8 @@ the charger keeps running (safe default — don't stop charging on bad data).
 3. Wait until 22:00 OR manually trigger `automation.ev_evening_reminder_not_connected`
 
 **Expected:**
-- Notification received: "Auto niet ingestopt"
-- Notification includes Tesla SOC if available, or "niet beschikbaar" if Tesla is offline
+- Notification received: "🚗 EV not plugged in"
+- Notification includes Tesla SOC if available, or "unavailable" if Tesla is offline
 
 **Reset:** No action needed.
 
@@ -183,10 +183,10 @@ See `docs/ALFEN_WARNING.md` for the danger and safe alternatives.
 **Expected:**
 - `binary_sensor.alfen_wallbox_https_api_login_status` → `off`
 - Within 1 minute: watchdog fires
-- Notification received: "Alfen sessie verloren"
+- Notification received: "Alfen session lost"
 
 **Recovery:**
 1. Close the Eve Connect app
 2. Go to **Settings → Integrations → Alfen EV Wallbox → [device] → Login** button
 3. Verify `binary_sensor.alfen_wallbox_https_api_login_status` → `on`
-4. Notification received: "Alfen sessie hersteld"
+4. Notification received: "Alfen session restored"

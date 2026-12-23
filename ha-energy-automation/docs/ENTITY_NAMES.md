@@ -36,31 +36,31 @@ To find your notification services:
 
 | Entity | Description | Unit | Used in |
 |---|---|---|---|
-| `sensor.solaredge_i1_ac_power` | AC output power | W | 03_solaredge |
-| `sensor.solaredge_i1_dc_power` | DC input power (from panels) | W | 03_solaredge |
-| `sensor.solaredge_i1_ac_energy_kwh` | Total AC energy | kWh | 03_solaredge (utility meter) |
+| `sensor.solaredge_i1_ac_power` | AC output power | W | 04_solaredge |
+| `sensor.solaredge_i1_dc_power` | DC input power (from panels) | W | 04_solaredge |
+| `sensor.solaredge_i1_ac_energy` | Total AC energy | kWh | 04_solaredge (utility meter) |
 | `sensor.solaredge_i1_status` | Inverter status | — | — |
 | `sensor.solaredge_i1_temperature` | Inverter temperature | °C | — |
-| `select.solaredge_i1_storage_control_mode` | Battery control mode | — | 04_battery_state_machine |
-| `select.solaredge_i1_storage_default_mode` | Battery default mode | — | 04_battery_state_machine |
+| `select.solaredge_i1_storage_control_mode` | Battery control mode | — | 05_battery_state_machine |
+| `select.solaredge_i1_storage_default_mode` | Battery default mode | — | 05_battery_state_machine |
 
 ### Meter (m1 = Grid Meter)
 
 | Entity | Description | Unit | Used in |
 |---|---|---|---|
-| `sensor.solaredge_m1_ac_power` | Grid power (+ import, − export) | W | 03_solaredge |
-| `sensor.solaredge_m1_imported_kwh` | Total grid import | kWh | 03_solaredge (utility meter) |
-| `sensor.solaredge_m1_exported_kwh` | Total grid export | kWh | 03_solaredge (utility meter) |
+| `sensor.solaredge_m1_ac_power` | Grid power (+ import, − export) | W | 04_solaredge |
+| `sensor.solaredge_m1_imported_kwh` | Total grid import | kWh | 04_solaredge (utility meter) |
+| `sensor.solaredge_m1_exported_kwh` | Total grid export | kWh | 04_solaredge (utility meter) |
 
 ### Battery (b1 = Battery 1) — After Install Only
 
 | Entity | Description | Unit | Used in |
 |---|---|---|---|
-| `sensor.solaredge_b1_state_of_energy` | Battery SOC | % | 03_solaredge |
-| `sensor.solaredge_b1_dc_power` | Battery power (+ charge, − discharge) | W | 03_solaredge |
-| `sensor.solaredge_b1_status` | Status code (1-7) | — | 03_solaredge |
-| `sensor.solaredge_b1_energy_charged` | Total charged | kWh | 03_solaredge (utility meter) |
-| `sensor.solaredge_b1_energy_discharged` | Total discharged | kWh | 03_solaredge (utility meter) |
+| `sensor.solaredge_b1_state_of_energy` | Battery SOC | % | 04_solaredge |
+| `sensor.solaredge_b1_dc_power` | Battery power (+ charge, − discharge) | W | 04_solaredge |
+| `sensor.solaredge_b1_status` | Status code (1-7) | — | 04_solaredge |
+| `sensor.solaredge_b1_energy_charged` | Total charged | kWh | 04_solaredge (utility meter) |
+| `sensor.solaredge_b1_energy_discharged` | Total discharged | kWh | 04_solaredge (utility meter) |
 
 **Battery status codes:** 1=Off, 2=Empty, 3=Discharging, 4=Charging, 5=Full, 6=Holding, 7=Testing
 
@@ -68,16 +68,14 @@ To find your notification services:
 
 ## HomeWizard P1 Meter Entities
 
-Device name varies by what you named it in HA. Default assumes "P1 Meter":
+Device name varies by what you named it in HA. Names below are what a new install creates for "P1 meter"; an older install can have
+other names, so check yours:
 
 | Entity | Description | Unit |
 |---|---|---|
-| `sensor.p1_meter_active_power_import_l1_w` | Phase L1 import | W |
-| `sensor.p1_meter_active_power_import_l2_w` | Phase L2 import | W |
-| `sensor.p1_meter_active_power_import_l3_w` | Phase L3 import | W |
-| `sensor.p1_meter_active_power_export_l1_w` | Phase L1 export | W |
-| `sensor.p1_meter_total_power_import_kwh` | Total import | kWh |
-| `sensor.p1_meter_total_power_export_kwh` | Total export | kWh |
+| `sensor.p1_meter_power` | Whole-house power (negative = export) | W |
+| `sensor.p1_meter_energy_import` | Total import | kWh |
+| `sensor.p1_meter_energy_export` | Total export | kWh |
 | `sensor.p1_meter_total_gas_m3` | Gas usage | m³ |
 | `sensor.p1_meter_active_tariff` | Current tariff (T1/T2) | — |
 
@@ -90,8 +88,8 @@ Device name varies by what you named it in HA. Default assumes "P1 Meter":
 | Entity | Description | Notes |
 |---|---|---|
 | `switch.alfen_wallbox_availability_manager` | Enable/disable charging | ✅ Safe for frequent writes |
-| `sensor.alfen_wallbox_active_power_total` | Total charging power | W, primary EV signal |
-| `sensor.alfen_wallbox_status` | IEC 61851 state | A=no car, B=connected, C=charging |
+| `sensor.alfen_wallbox_active_power_total_socket_1` | Total charging power | W, primary EV signal |
+| `sensor.alfen_wallbox_status_code_socket_1` | IEC 61851 state | A=no car, B=connected, C=charging |
 | `binary_sensor.alfen_wallbox_https_api_login_status` | API session active | Session watchdog |
 | `sensor.alfen_wallbox_voltage_l1_n` | Phase L1 voltage | V |
 | `sensor.alfen_wallbox_current_l1` | Phase L1 current | A |
@@ -123,13 +121,12 @@ Device name varies by what you named it in HA. Default assumes "P1 Meter":
 
 | Integration | Current price entity | Today prices | Tomorrow prices |
 |---|---|---|---|
-| **Official HA Nord Pool** | `sensor.nord_pool_nl_current_price` | `today` attribute | `tomorrow` attribute |
+| **Official HA Nord Pool** | `sensor.nord_pool_nl_current_price` | action `nordpool.get_prices_for_date` | same action |
 | **HACS Nord Pool** (older) | `sensor.nordpool_kwh_nl_eur_3_10_025` | `raw_today` attribute | `raw_tomorrow` attribute |
 
 This repo uses the **official HA Nord Pool** integration. If using HACS version, update:
 - Entity names in `02_energy_prices.yaml`
-- AIO `nordpool_entity` in `02_energy_prices.yaml`
-- Template attribute names: `raw_today` instead of `today`
+- The price fetch at the top of `02_energy_prices.yaml` (the HACS version has no such action)
 
 ---
 
@@ -137,17 +134,17 @@ This repo uses the **official HA Nord Pool** integration. If using HACS version,
 
 | Entity | Description |
 |---|---|
-| `sensor.forecast_solar_energy_production_today` | Today's forecast (kWh) |
-| `sensor.forecast_solar_energy_production_tomorrow` | Tomorrow's forecast (kWh) |
-| `sensor.forecast_solar_energy_current_hour` | Current hour forecast (Wh) |
+| `sensor.energy_production_today` | Today's forecast (kWh) |
+| `sensor.energy_production_tomorrow` | Tomorrow's forecast (kWh) |
+| `sensor.energy_current_hour` | Current hour forecast (Wh) |
 
 If using **Solcast** instead (more accurate, recommended):
 
 | Entity | Replaces |
 |---|---|
-| `sensor.solcast_pv_forecast_today` | `forecast_solar_energy_production_today` |
-| `sensor.solcast_pv_forecast_tomorrow` | `forecast_solar_energy_production_tomorrow` |
-| `sensor.solcast_pv_power_now` | `forecast_solar_energy_current_hour` |
+| `sensor.solcast_pv_forecast_today` | `energy_production_today` |
+| `sensor.solcast_pv_forecast_tomorrow` | `energy_production_tomorrow` |
+| `sensor.solcast_pv_power_now` | `energy_current_hour` |
 
 ---
 
@@ -166,7 +163,7 @@ find packages/ -name "*.yaml" -exec sed -i \
   's/solaredge_i1_/solaredge_se10000h_/g' {} \;
 
 # Rename Alfen entities (example: different device name)
-find packages/ scripts/ -name "*.yaml" -exec sed -i \
+find packages/ -name "*.yaml" -exec sed -i \
   's/alfen_wallbox_/alfen_eve_pro_/g' {} \;
 ```
 
@@ -174,11 +171,11 @@ find packages/ scripts/ -name "*.yaml" -exec sed -i \
 
 ```powershell
 # Preview: find all entity references
-Get-ChildItem -Path packages,scripts -Filter *.yaml -Recurse |
+Get-ChildItem -Path packages -Filter *.yaml -Recurse |
   Select-String "solaredge_i1|solaredge_m1|alfen_wallbox"
 
 # Bulk rename (example: alfen_wallbox → alfen_eve_pro)
-Get-ChildItem -Path packages,scripts -Filter *.yaml -Recurse | ForEach-Object {
+Get-ChildItem -Path packages -Filter *.yaml -Recurse | ForEach-Object {
     $content = Get-Content $_.FullName -Raw
     $content = $content -replace 'alfen_wallbox_', 'alfen_eve_pro_'
     Set-Content $_.FullName -Value $content
@@ -192,15 +189,13 @@ Get-ChildItem -Path packages,scripts -Filter *.yaml -Recurse | ForEach-Object {
 Find all placeholders that need to be replaced:
 
 ```bash
-grep -r "← replace" packages/ scripts/ dashboards/
+grep -r "← replace" packages/ dashboards/
 ```
 
 | Placeholder | Replace with |
 |---|---|
 | `switch.washing_machine_smart_plug` | Your washing machine smart plug switch |
-| `switch.dishwasher_smart_plug` | Your dishwasher smart plug switch |
-| `switch.dryer_smart_plug` | Your dryer smart plug switch |
-| `solaredge_i1_ac_energy_kwh` | Your actual energy production entity |
+| `solaredge_i1_ac_energy` | Your actual energy production entity |
 | `solaredge_m1_imported_kwh` | Your actual grid import energy entity |
 | `solaredge_m1_exported_kwh` | Your actual grid export energy entity |
 

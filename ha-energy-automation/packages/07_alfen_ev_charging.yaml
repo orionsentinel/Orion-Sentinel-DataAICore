@@ -25,6 +25,8 @@
 # Install via HACS: https://github.com/jonasbkarlsson/ev_smart_charging
 # Configure entirely via UI — no YAML configuration required.
 #
+# OPTIONAL: install this file only if you have an Alfen charger.
+#
 # This package provides:
 #   1. Tesla SOC sync → input_number.ev_soc_manual (fallback when cloud unavailable)
 #   2. Safety automations that rate-limit Alfen enable/disable
@@ -36,81 +38,73 @@
 # ── EV charging helpers ────────────────────────────────────────────────────────
 input_number:
   ev_target_soc:
-    name: "EV: doel SoC"
+    name: "EV: target charge level"
     min: 20
     max: 100
     step: 5
     unit_of_measurement: "%"
     icon: mdi:battery-charging-high
-    initial: 80
     # Target SOC for smart charging. jonasbkarlsson uses this as its target.
     # 80% for daily use. 100% for long trips.
 
   ev_minimum_soc:
-    name: "EV: minimum SoC (noodladen drempel)"
+    name: "EV: minimum charge level (emergency charging)"
     min: 5
     max: 50
     step: 5
     unit_of_measurement: "%"
     icon: mdi:battery-alert
-    initial: 20
     # Below this SOC, emergency charging activates regardless of price.
 
   ev_soc_manual:
-    name: "EV: handmatig SoC (als Tesla niet beschikbaar)"
+    name: "EV: charge level entered by hand (if Tesla is unavailable)"
     min: 0
     max: 100
     step: 1
     unit_of_measurement: "%"
     icon: mdi:car-electric
-    initial: 50
     # Updated automatically from Tesla when cloud API is available.
     # Set manually when Tesla API is unavailable or not integrated.
     # ⚠️ This is a FALLBACK only — Alfen power sensor is primary charging signal.
 
   ev_battery_capacity_kwh:
-    name: "EV: batterijcapaciteit (kWh)"
+    name: "EV: battery capacity (kWh)"
     min: 20
     max: 120
     step: 0.5
     unit_of_measurement: "kWh"
     icon: mdi:battery
-    initial: 75
     # Used for ev_charge_hours_needed calculation in 03_derived_signals.yaml.
     # Tesla Model 3 LR: 75 kWh. Model Y LR: 75 kWh. Model 3 SR: 57.5 kWh.
 
   ev_charger_power_kw:
-    name: "EV: laadpaal vermogen (kW)"
+    name: "EV: charger power (kW)"
     min: 1.4
     max: 22
     step: 0.1
     unit_of_measurement: "kW"
     icon: mdi:ev-station
-    initial: 11
     # Alfen Eve Single Pro-line: 11 kW (3-phase 16A), 7.4 kW (1-phase 32A).
     # Used for ev_charge_hours_needed calculation only — does NOT control charger.
 
 input_datetime:
   ev_departure_time:
-    name: "EV: geplande vertrektijd"
+    name: "EV: planned departure time"
     has_date: false
     has_time: true
-    initial: "07:30:00"
     # jonasbkarlsson uses this as its ready-by time.
     # Update via dashboard before overnight charging.
 
 input_boolean:
   ev_smart_charging_enabled:
-    name: "EV: slim laden ingeschakeld"
+    name: "EV: smart charging enabled"
     icon: mdi:car-clock
-    initial: true
     # Master switch for all EV smart charging automations.
     # jonasbkarlsson has its own enable toggle — keep both in sync.
 
   ev_charge_override:
-    name: "EV: handmatig laden aan"
+    name: "EV: manual charging on"
     icon: mdi:car-arrow-right
-    initial: false
     # Manual override: start charging immediately regardless of price.
     # Auto-resets at midnight.
 
@@ -120,7 +114,7 @@ automation:
   # Tesla SOC sync → ev_soc_manual
   # ─────────────────────────────────────────────────────────────────────────────
   - id: ev_sync_tesla_soc
-    alias: "EV: synchroniseer Tesla SoC naar handmatig veld"
+    alias: "EV: copy Tesla charge level to manual field"
     description: >
       When Tesla SOC is available from the cloud API, syncs it to
       input_number.ev_soc_manual so jonasbkarlsson/ev_smart_charging can use it
@@ -149,7 +143,7 @@ automation:
   # Manual override: immediately start charging
   # ─────────────────────────────────────────────────────────────────────────────
   - id: ev_manual_override_start
-    alias: "EV: handmatig laden starten"
+    alias: "EV: start manual charging"
     description: >
       Starts charging immediately when ev_charge_override is turned on.
       Respects rate limiting (10 min between Alfen operations).
@@ -179,14 +173,14 @@ automation:
           entity_id: input_text.ev_last_action
         data:
           value: >
-            {{ now().strftime('%H:%M') }} Handmatig laden gestart
+            {{ now().strftime('%H:%M') }} Manual charging started
       - service: switch.turn_on
         target:
           entity_id: switch.alfen_wallbox_availability_manager
     mode: single
 
   - id: ev_manual_override_stop
-    alias: "EV: handmatig laden stoppen"
+    alias: "EV: stop manual charging"
     description: "Stops the manual override at midnight."
     trigger:
       - platform: time
@@ -204,14 +198,14 @@ automation:
           entity_id: input_text.ev_last_action
         data:
           value: >
-            {{ now().strftime('%H:%M') }} Handmatig laden reset om middernacht
+            {{ now().strftime('%H:%M') }} Manual charging reset at midnight
     mode: single
 
   # ─────────────────────────────────────────────────────────────────────────────
   # Emergency charge: SOC below minimum → start charging regardless of price
   # ─────────────────────────────────────────────────────────────────────────────
   - id: ev_emergency_charge
-    alias: "EV: noodladen — SoC onder minimum"
+    alias: "EV: emergency charging — below minimum"
     description: >
       If EV SOC drops below ev_minimum_soc while the car is connected, starts
       charging immediately regardless of price. Notifies user.
@@ -242,18 +236,18 @@ automation:
           entity_id: input_text.ev_last_action
         data:
           value: >
-            {{ now().strftime('%H:%M') }} ⚡ Noodladen gestart — SoC {{ states('sensor.ev_soc_display') }}%
+            {{ now().strftime('%H:%M') }} ⚡ Emergency charging started — level {{ states('sensor.ev_soc_display') }}%
       - service: switch.turn_on
         target:
           entity_id: switch.alfen_wallbox_availability_manager
       - service: !secret notify_target
         data:
-          title: "⚡ EV noodladen gestart"
+          title: "⚡ EV emergency charging started"
           message: >
-            EV SoC ({{ states('sensor.ev_soc_display') }}%) is onder het minimum
+            EV charge level ({{ states('sensor.ev_soc_display') }}%) is below the minimum
             ({{ states('input_number.ev_minimum_soc') }}%).
-            Noodladen gestart ongeacht energieprijs.
-            Huidige prijs: {{ states('sensor.energy_price_all_in') | float(0) | round(3) }} €/kWh
+            Charging started regardless of the energy price.
+            Current price: {{ states('sensor.energy_price_all_in') | float(0) | round(3) }} €/kWh
           data:
             tag: ev_emergency_charge
     mode: single
@@ -262,7 +256,7 @@ automation:
   # Solar excess absorption: exporting >1kW for >5 min → start charging
   # ─────────────────────────────────────────────────────────────────────────────
   - id: ev_solar_excess_charge
-    alias: "EV: laden bij zonne-energie overschot"
+    alias: "EV: charge from solar surplus"
     description: >
       When there is sustained solar export to grid (>1kW for >5 min), starts
       EV charging to absorb the excess locally. This is free solar energy.
@@ -270,7 +264,7 @@ automation:
       Kill switch + car connected + smart charging enabled required.
     trigger:
       - platform: numeric_state
-        entity_id: sensor.homewizard_p1_active_power_w
+        entity_id: sensor.p1_meter_power
         below: -1000
         for: "00:05:00"
     condition:
@@ -307,21 +301,21 @@ automation:
           entity_id: input_text.ev_last_action
         data:
           value: >
-            {{ now().strftime('%H:%M') }} Zonne-energie laden — export: {{ states('sensor.homewizard_p1_active_power_w') | float(0) | abs | round(0) }} W
+            {{ now().strftime('%H:%M') }} Solar charging — export: {{ states('sensor.p1_meter_power') | float(0) | abs | round(0) }} W
       - service: switch.turn_on
         target:
           entity_id: switch.alfen_wallbox_availability_manager
     mode: single
 
   - id: ev_solar_excess_stop
-    alias: "EV: stop zonne-energie laden — export gestopt"
+    alias: "EV: stop solar charging — export ended"
     description: >
       Stops solar excess charging when grid export drops below 200W.
       Only stops if it was started by solar excess logic (not manual override).
       Rate limiting applies.
     trigger:
       - platform: numeric_state
-        entity_id: sensor.homewizard_p1_active_power_w
+        entity_id: sensor.p1_meter_power
         above: -200
         for: "00:05:00"
     condition:
@@ -355,7 +349,7 @@ automation:
           entity_id: input_text.ev_last_action
         data:
           value: >
-            {{ now().strftime('%H:%M') }} Zonne-energie laden gestopt — export onder 200W
+            {{ now().strftime('%H:%M') }} Solar charging stopped — export below 200 W
       - service: switch.turn_off
         target:
           entity_id: switch.alfen_wallbox_availability_manager
@@ -365,10 +359,10 @@ automation:
   # Evening reminder: car not connected at 20:00
   # ─────────────────────────────────────────────────────────────────────────────
   - id: ev_evening_reminder
-    alias: "EV: avondherinnering — auto niet aangesloten"
+    alias: "EV: evening reminder — car not plugged in"
     description: >
       If the car is not connected to the charger at 20:00, sends a notification.
-      At 20:00, the cheapest overnight window calculation starts (AIO).
+      The overnight window (20:00-08:00) starts at that time.
       If the car isn't plugged in, it won't benefit from cheap overnight charging.
     trigger:
       - platform: time
@@ -383,17 +377,176 @@ automation:
     action:
       - service: !secret notify_target
         data:
-          title: "🚗 EV niet aangesloten"
+          title: "🚗 EV not plugged in"
           message: >
-            De auto is niet aangesloten aan de laadpaal.
-            De goedkoopste laadperiode start binnenkort.
-            Sluit de auto aan om te profiteren van goedkope nachttarieven.
+            The car is not plugged into the charger.
+            Plug it in to use the cheap night hours.
 
-            Goedkoopste uren vanavond: {{ states('sensor.today_price_min') | float(0) | round(3) }} €/kWh (spot)
+            Cheapest 4 hours start at {{ as_timestamp(states('sensor.cheapest_4h_overnight_start'), 0) | timestamp_custom('%H:%M') if has_value('sensor.cheapest_4h_overnight_start') else 'unknown (prices not published)' }}.
           data:
             tag: ev_not_connected
             actions:
               - action: "URI"
-                title: "Open energie dashboard"
-                uri: "/lovelace/energie"
+                title: "Open dashboard"
+                uri: "/lovelace"
     mode: single
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # Hold for EV: EV charging → don't discharge battery
+  # ─────────────────────────────────────────────────────────────────────────────
+  - id: battery_hold_for_ev_charging
+    alias: "Battery: HOLD while the EV charges"
+    description: >
+      When EV is actively charging (>500W), puts battery in HOLD mode so the
+      battery doesn't discharge to cover EV load. The EV should draw from the
+      grid during cheap hours, not drain the battery.
+      Only activates when current mode is SELF_CONSUME (doesn't override PEAK_DISCHARGE).
+    trigger:
+      - platform: numeric_state
+        entity_id: sensor.alfen_wallbox_active_power_total_socket_1
+        above: 500
+        for: "00:02:00"
+    condition:
+      - condition: state
+        entity_id: input_boolean.energy_automation_enabled
+        state: "on"
+      - condition: state
+        entity_id: binary_sensor.battery_hardware_available
+        state: "on"
+      - condition: state
+        entity_id: input_select.battery_desired_mode
+        state: "SELF_CONSUME"
+    action:
+      - service: input_select.select_option
+        target:
+          entity_id: input_select.battery_desired_mode
+        data:
+          option: "HOLD"
+    mode: single
+
+  - id: battery_resume_after_ev
+    alias: "Battery: back to SELF_CONSUME after EV charging"
+    description: "Returns to SELF_CONSUME when EV charging stops."
+    trigger:
+      - platform: numeric_state
+        entity_id: sensor.alfen_wallbox_active_power_total_socket_1
+        below: 100
+        for: "00:05:00"
+    condition:
+      - condition: state
+        entity_id: input_boolean.energy_automation_enabled
+        state: "on"
+      - condition: state
+        entity_id: input_select.battery_desired_mode
+        state: "HOLD"
+      - condition: template
+        value_template: >
+          {{ not is_state('binary_sensor.is_expensive_hour', 'on') }}
+        # Don't exit HOLD if it's still an expensive hour — stay held.
+    action:
+      - service: input_select.select_option
+        target:
+          entity_id: input_select.battery_desired_mode
+        data:
+          option: "SELF_CONSUME"
+    mode: single
+
+# ── EV sensors ─────────────────────────────────────────────────────────────────
+template:
+  # ── D. EV and charging signals ──────────────────────────────────────────────
+
+  - sensor:
+      - name: "ev_soc_display"
+        unique_id: ev_soc_display
+        unit_of_measurement: "%"
+        icon: mdi:car-electric
+        # Shows Tesla SOC if available, otherwise shows manual input.
+        # ⚠️ NEVER use this as primary signal for charging decisions.
+        # Only use for display and notification messages.
+        state: >
+          {% set tesla = states('sensor.tesla_battery_level') %}
+          {% if tesla not in ['unavailable', 'unknown', 'none'] %}
+            {{ tesla | int(0) }}
+          {% else %}
+            {{ states('input_number.ev_soc_manual') | int(0) }}
+          {% endif %}
+        attributes:
+          source: >
+            {% if states('sensor.tesla_battery_level') not in ['unavailable', 'unknown', 'none'] %}
+              tesla_cloud
+            {% else %}
+              manual_input
+            {% endif %}
+
+      - name: "ev_charge_hours_needed"
+        unique_id: ev_charge_hours_needed
+        unit_of_measurement: "h"
+        icon: mdi:clock-plus
+        # Estimated hours to charge from current SOC to target SOC.
+        # Used by EV scheduler to determine charge window length.
+        # Formula: (target - current) / 100 × capacity_kWh / charger_kW
+        state: >
+          {% set soc = states('sensor.ev_soc_display') | float(0) %}
+          {% set target = states('input_number.ev_target_soc') | float(80) %}
+          {% set capacity = states('input_number.ev_battery_capacity_kwh') | float(75) %}
+          {% set charger_kw = states('input_number.ev_charger_power_kw') | float(11) %}
+          {% set pct_needed = [target - soc, 0] | max %}
+          {% if charger_kw > 0 %}
+            {{ (pct_needed / 100 * capacity / charger_kw) | round(1) }}
+          {% else %}
+            0
+          {% endif %}
+
+  - binary_sensor:
+      - name: "alfen_car_connected"
+        unique_id: alfen_car_connected
+        device_class: plug
+        state: >
+          {% set status = states('sensor.alfen_wallbox_status_code_socket_1') %}
+          {{ status not in ['unavailable', 'unknown', 'A', 'A1', 'A2'] }}
+        # Status A = no vehicle. B/C/D/E = vehicle present.
+
+      - name: "ev_actually_charging"
+        unique_id: ev_actually_charging
+        device_class: battery_charging
+        state: >
+          {{ states('sensor.alfen_wallbox_active_power_total_socket_1') | float(0) > 200 }}
+        availability: >
+          {{ states('sensor.alfen_wallbox_active_power_total_socket_1') not in ['unavailable', 'unknown'] }}
+
+      - name: "ev_needs_emergency_charge"
+        unique_id: ev_needs_emergency_charge
+        icon: mdi:car-emergency
+        state: >
+          {% set soc = states('sensor.ev_soc_display') | float(100) %}
+          {% set min_soc = states('input_number.ev_minimum_soc') | float(20) %}
+          {% set connected = is_state('binary_sensor.alfen_car_connected', 'on') %}
+          {{ connected and soc < min_soc }}
+
+  - binary_sensor:
+      - name: "alfen_available"
+        unique_id: alfen_available
+        device_class: connectivity
+        state: >
+          {{ states('sensor.alfen_wallbox_status_code_socket_1') not in ['unavailable', 'unknown']
+             and is_state('binary_sensor.alfen_wallbox_https_api_login_status', 'on') }}
+        # Alfen is available only when both the sensor reads and the session is active.
+
+      - name: "alfen_change_allowed"
+        unique_id: alfen_change_allowed
+        icon: mdi:ev-station
+        state: >
+          {{ as_timestamp(now()) - state_attr('input_datetime.alfen_last_change', 'timestamp') | float(0) > 600 }}
+        # True = at least 10 minutes since last Alfen enable/disable.
+        # Protects EEPROM from excessive write cycles. See docs/ALFEN_WARNING.md.
+
+utility_meter:
+  # Must use the lifetime meter reading, not a per-session counter.
+  daily_ev_charged:
+    source: sensor.alfen_wallbox_meter_reading_socket_1
+    cycle: daily
+    name: "Daily EV charged"
+  monthly_ev_charged:
+    source: sensor.alfen_wallbox_meter_reading_socket_1
+    cycle: monthly
+    name: "Monthly EV charged"

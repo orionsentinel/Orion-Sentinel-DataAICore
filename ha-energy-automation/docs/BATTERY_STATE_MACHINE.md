@@ -15,7 +15,7 @@ Seven automations all writing directly to `select.solaredge_i1_storage_default_m
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│  Rule Automations (05_battery_automations.yaml)                         │
+│  Rule Automations (06_battery_automations.yaml)                         │
 │  ┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌──────────────┐  │
 │  │ RULE 1       │ │ RULE 2       │ │ RULE 3       │ │ RULE 4-7     │  │
 │  │ Grid Charge  │ │ Self Consume │ │ Peak Discharge│ │ EV / Fallback│  │
@@ -39,8 +39,8 @@ Seven automations all writing directly to `select.solaredge_i1_storage_default_m
                     │  IF modbus_available AND             │
                     │     battery_available:               │
                     │    1. Set storage_control → Remote   │
-                    │    2. Wait 2s                        │
-                    │    3. Set storage_default_mode       │
+                    │    2. Wait until command ready       │
+                    │    3. Set storage_command_mode       │
                     │  ELSE: log warning, do nothing       │
                     └─────────────────┬───────────────────┘
                                       │
@@ -49,7 +49,7 @@ Seven automations all writing directly to `select.solaredge_i1_storage_default_m
                     │  select.solaredge_i1_storage_        │
                     │  control_mode                        │
                     │  select.solaredge_i1_storage_        │
-                    │  default_mode                        │
+                    │  command_mode                        │
                     └─────────────────────────────────────┘
 ```
 
@@ -59,12 +59,19 @@ Seven automations all writing directly to `select.solaredge_i1_storage_default_m
 
 | Mode | SolarEdge Modbus Setting | When Used |
 |---|---|---|
-| `SELF_CONSUME` | Maximize Self Consumption | Normal operation — default |
-| `GRID_CHARGE` | Charge from PV and AC | Cheap/negative price window |
-| `PEAK_DISCHARGE` | Maximize Export | Expensive hour, sell stored energy |
-| `HOLD` | Charge from PV | EV charging active, protect grid |
-| `FORCE_CHARGE` | Charge from PV and AC | Manual override: force grid charge |
-| `FORCE_DISCHARGE` | Maximize Export | Manual override: force export |
+| `SELF_CONSUME` | Maximize Self Consumption | Normal operation, default |
+| `GRID_CHARGE` | Charge from Solar Power and Grid | Cheap or negative price |
+| `PEAK_DISCHARGE` | Discharge to Minimize Import | Expensive hour, battery covers the house |
+| `HOLD` | Charge from Solar Power | Keep the charge for later |
+| `FORCE_CHARGE` | Charge from Solar Power and Grid | Manual |
+| `FORCE_DISCHARGE` | Discharge to Maximize Export | Manual |
+
+These go to `select.solaredge_i1_storage_command_mode`. They come from the integration's source
+code and have **not been tried on a real battery**.
+
+A request made within 5 minutes of the previous write waits and is then sent; the newest one wins.
+The command repeats hourly. If Home Assistant stops, the inverter returns to Maximize Self
+Consumption within 4 hours.
 
 ---
 
@@ -133,23 +140,23 @@ In practice, rule automations check `not in ['FORCE_CHARGE', 'FORCE_DISCHARGE']`
 Every mode change is logged to `input_text.battery_last_action` with timestamp, new mode, and reason. This is visible on the dashboard. Examples:
 
 ```
-14:02 → GRID_CHARGE: GRID_CHARGE — Negatieve prijs -0.0123 €/kWh, SoC 34%, solar offline
-08:35 → SELF_CONSUME: SELF_CONSUME — Zonne-energie: 2.45 kW
-17:15 → PEAK_DISCHARGE: PEAK_DISCHARGE — Piekprijs 0.3821 €/kWh, SoC 87%
-19:30 → HOLD: HOLD — EV aan het laden (6800 W), batterij vastgehouden
-20:15 → SELF_CONSUME: SELF_CONSUME — Normaal bedrijf, prijs 0.2341 €/kWh
+14:02 → GRID_CHARGE: GRID_CHARGE — Negative price -0.0123 €/kWh, SoC 34%, solar offline
+08:35 → SELF_CONSUME: SELF_CONSUME — Solar: 2.45 kW
+17:15 → PEAK_DISCHARGE: PEAK_DISCHARGE — Peak price 0.3821 €/kWh, SoC 87%
+19:30 → HOLD: HOLD — EV charging (6800 W), battery held
+20:15 → SELF_CONSUME: SELF_CONSUME — Normal, price 0.2341 €/kWh
 ```
 
 When Modbus is unavailable, the executor logs:
 ```
-14:02 ⚠️ Modbus/batterij niet beschikbaar — GRID_CHARGE NIET uitgevoerd
+14:02 ⚠️ Battery not reachable — GRID_CHARGE not sent
 ```
 
 ---
 
 ## Manual Override: Force Scripts
 
-To manually control the battery, use the scripts in `scripts/battery_mode_override.yaml`:
+To manually control the battery, use the scripts in `packages/16_battery_manual_control.yaml`:
 
 ### Via Developer Tools (HA UI)
 
@@ -189,7 +196,7 @@ If you set FORCE modes via the input_select directly but they reset, check that 
 Check:
 1. `input_boolean.allow_grid_battery_charge` — is it `on`?
 2. `sensor.price_freshness_ok` — is it `true`?
-3. `binary_sensor.battery_available` — is it `on` (battery installed)?
+3. `binary_sensor.battery_hardware_available` — is it `on` (battery installed)?
 4. `sensor.battery_soc_pct` — is it below 95%?
 5. `sensor.nord_pool_nl_current_price` — is it below `input_number.battery_charge_price_threshold`?
 6. Check `input_text.battery_last_action` for recent log entries
@@ -198,7 +205,7 @@ Check:
 
 Check:
 1. `binary_sensor.modbus_available` — must be `on`
-2. `binary_sensor.battery_available` — must be `on`
+2. `binary_sensor.battery_hardware_available` — must be `on`
 3. `select.solaredge_i1_storage_control_mode` — must be available
 4. Check `input_text.battery_last_action` — does it show the ⚠️ unavailable message?
 
@@ -207,5 +214,5 @@ Check:
 1. Go to **Developer Tools → States**
 2. Filter by `battery` to see all battery-related entities
 3. Check `input_select.battery_desired_mode` — what mode is set?
-4. Check `select.solaredge_i1_storage_default_mode` — does it match?
+4. Check `select.solaredge_i1_storage_command_mode` — does it match?
 5. If they differ, the Mode Executor may have failed — check `battery_last_action`

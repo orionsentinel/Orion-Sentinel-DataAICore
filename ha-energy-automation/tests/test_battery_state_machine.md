@@ -1,10 +1,10 @@
 # Battery State Machine Tests
 
-Manual test procedures for `04_battery_state_machine.yaml` and `05_battery_automations.yaml`.
+Manual test procedures for `05_battery_state_machine.yaml` and `06_battery_automations.yaml`.
 
 **Prerequisites:**
 - SolarEdge Home Battery 9.7 installed and commissioned
-- `binary_sensor.battery_available` = `on`
+- `binary_sensor.battery_hardware_available` = `on`
 - `binary_sensor.modbus_available` = `on`
 
 ---
@@ -22,7 +22,7 @@ Manual test procedures for `04_battery_state_machine.yaml` and `05_battery_autom
 - `input_select.battery_desired_mode` = `SELF_CONSUME`
 - `select.solaredge_i1_storage_default_mode` = `Maximize Self Consumption`
 - `select.solaredge_i1_storage_control_mode` = `Remote Control`
-- `input_text.battery_last_action` contains "HA opgestart — batterij ingesteld op SELF_CONSUME"
+- `input_text.battery_last_action` contains "SELF_CONSUME"
 
 **Reset:** Already in SELF_CONSUME — no reset needed.
 
@@ -43,13 +43,13 @@ Manual test procedures for `04_battery_state_machine.yaml` and `05_battery_autom
 
 **Expected results:**
 - `input_select.battery_desired_mode` = `GRID_CHARGE`
-- `select.solaredge_i1_storage_default_mode` = `Charge from PV and AC`
+- `select.solaredge_i1_storage_command_mode` = `Charge from Solar Power and Grid`
 - `input_text.battery_last_action` contains "→ GRID_CHARGE:"
 - Actual battery starts charging (check `sensor.battery_power_w` > 0)
 
 **Verify Mode Executor ran:**
 - `select.solaredge_i1_storage_control_mode` = `Remote Control`
-- `select.solaredge_i1_storage_default_mode` = `Charge from PV and AC`
+- `select.solaredge_i1_storage_command_mode` = `Charge from Solar Power and Grid`
 
 **Reset:**
 1. Set `input_number.battery_charge_price_threshold` back to original value (e.g., `0.02`)
@@ -72,7 +72,7 @@ Manual test procedures for `04_battery_state_machine.yaml` and `05_battery_autom
 
 **Expected results:**
 - `input_select.battery_desired_mode` = `PEAK_DISCHARGE`
-- `select.solaredge_i1_storage_default_mode` = `Maximize Export`
+- `select.solaredge_i1_storage_command_mode` = `Discharge to Minimize Import` (PEAK) or `Discharge to Maximize Export` (FORCE)
 - `sensor.battery_power_w` < 0 (discharging)
 - `sensor.grid_export_w` > 0 (exporting to grid)
 - `input_text.battery_last_action` contains "→ PEAK_DISCHARGE:"
@@ -87,17 +87,17 @@ Manual test procedures for `04_battery_state_machine.yaml` and `05_battery_autom
 
 **Purpose:** Verify battery holds when EV charger activates.
 
-**Prerequisites:** Alfen wallbox connected and `binary_sensor.battery_available` = `on`.
+**Prerequisites:** Alfen wallbox connected and `binary_sensor.battery_hardware_available` = `on`.
 
 **Steps:**
 1. Start EV charging: **Developer Tools → Services** → `switch.turn_on` → `switch.alfen_wallbox_availability_manager`
 2. Wait 2 minutes (the `for: "00:02:00"` debounce on the trigger)
-3. Check that `sensor.alfen_wallbox_active_power_total` > 500W
+3. Check that `sensor.alfen_wallbox_active_power_total_socket_1` > 500W
 
 **Expected results:**
 - `input_select.battery_desired_mode` = `HOLD`
-- `select.solaredge_i1_storage_default_mode` = `Charge from PV`
-- `input_text.battery_last_action` contains "→ HOLD: EV aan het laden"
+- `select.solaredge_i1_storage_command_mode` = `Charge from Solar Power`
+- `input_text.battery_last_action` contains "→ HOLD: EV charging"
 - Battery NOT discharging (verify `sensor.battery_power_w` ≥ 0)
 
 **Test HOLD release:**
@@ -122,8 +122,8 @@ Manual test procedures for `04_battery_state_machine.yaml` and `05_battery_autom
 
 **Expected results (immediate):**
 - `input_select.battery_desired_mode` = `FORCE_CHARGE`
-- `select.solaredge_i1_storage_default_mode` = `Charge from PV and AC`
-- `input_text.battery_last_action` contains "→ FORCE_CHARGE: handmatig gestart voor 15 min"
+- `select.solaredge_i1_storage_command_mode` = `Charge from Solar Power and Grid`
+- `input_text.battery_last_action` contains "→ FORCE_CHARGE: started by hand for 15 min"
 - Notification received on phone
 
 **Expected results after 15 minutes:**
@@ -146,7 +146,7 @@ Manual test procedures for `04_battery_state_machine.yaml` and `05_battery_autom
 
 **Expected results:**
 - `input_select.battery_desired_mode` = `FORCE_DISCHARGE`
-- `select.solaredge_i1_storage_default_mode` = `Maximize Export`
+- `select.solaredge_i1_storage_command_mode` = `Discharge to Minimize Import` (PEAK) or `Discharge to Maximize Export` (FORCE)
 - `sensor.battery_power_w` < 0 (discharging)
 - `sensor.grid_export_w` > 0 (exporting)
 
@@ -173,7 +173,7 @@ Manual test procedures for `04_battery_state_machine.yaml` and `05_battery_autom
 **Expected results:**
 - Script may set `input_select.battery_desired_mode` = `FORCE_CHARGE`
 - BUT `select.solaredge_i1_storage_default_mode` should NOT change
-- `input_text.battery_last_action` should contain "⚠️ Modbus/batterij niet beschikbaar"
+- `input_text.battery_last_action` should contain "⚠️ Battery not reachable"
 - Watchdog fires after 10 minutes: notification received
 
 **Reset:** Reconnect Ethernet. Verify `binary_sensor.modbus_available` → `on`.
@@ -188,7 +188,7 @@ Verify `automation.battery_startup_init` triggers or manually call `script.reset
 **Steps:**
 1. Manually set `input_select.battery_desired_mode` to `PEAK_DISCHARGE`
 2. Ensure `binary_sensor.cheapest_4h_overnight` = `off`
-3. Ensure `binary_sensor.most_expensive_4h` = `off`
+3. Ensure `binary_sensor.is_expensive_hour` = `off`
 4. Wait until :05 of the next hour
 
 **Expected:** `input_select.battery_desired_mode` resets to `SELF_CONSUME`

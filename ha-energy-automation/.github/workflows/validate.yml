@@ -7,7 +7,6 @@ on:
     paths:
       - 'packages/**'
       - 'dashboards/**'
-      - 'scripts/**'
       - '.github/workflows/validate.yml'
   pull_request:
     branches: [main]
@@ -60,7 +59,7 @@ jobs:
                 grep -v 'YOUR_' | grep -v '^\s*#' | head -5
               FOUND=1
             fi
-          done < <(find packages/ dashboards/ scripts/ -name "*.yaml" -print0 2>/dev/null)
+          done < <(find packages/ dashboards/ -name "*.yaml" -print0 2>/dev/null)
           if [ "$FOUND" -eq 1 ]; then
             echo "❌ Potential secrets detected. Review and use !secret references."
             exit 1
@@ -103,11 +102,6 @@ jobs:
           echo "Linting dashboards/..."
           yamllint -c .yamllint.yml dashboards/ && echo "✅ dashboards/ OK"
 
-      - name: Lint scripts/
-        run: |
-          echo "Linting scripts/..."
-          yamllint -c .yamllint.yml scripts/ && echo "✅ scripts/ OK"
-
       - name: Python YAML parse check (catches yamllint misses)
         run: |
           echo "Running Python yaml.safe_load on all YAML files..."
@@ -120,7 +114,7 @@ jobs:
           errors = []
           checked = 0
 
-          dirs = ['packages', 'dashboards', 'scripts']
+          dirs = ['packages', 'dashboards']
           for d in dirs:
               if not os.path.exists(d):
                   continue
@@ -155,5 +149,4 @@ jobs:
           echo "| No hardcoded API keys | Checked |" >> $GITHUB_STEP_SUMMARY
           echo "| yamllint packages/ | Checked |" >> $GITHUB_STEP_SUMMARY
           echo "| yamllint dashboards/ | Checked |" >> $GITHUB_STEP_SUMMARY
-          echo "| yamllint scripts/ | Checked |" >> $GITHUB_STEP_SUMMARY
           echo "| Python yaml.safe_load | Checked |" >> $GITHUB_STEP_SUMMARY

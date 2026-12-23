@@ -2,7 +2,7 @@
 
 ## ⚠️ Important: Tesla SOC is Treated as Informational Only
 
-This repository treats Tesla SOC as an **unreliable soft hint** only. All EV charging decisions are made using `sensor.alfen_wallbox_active_power_total` (the charger's own power measurement) as the primary signal for "is the car actually charging."
+This repository treats Tesla SOC as an **unreliable soft hint** only. All EV charging decisions are made using `sensor.alfen_wallbox_active_power_total_socket_1` (the charger's own power measurement) as the primary signal for "is the car actually charging."
 
 Tesla SOC is wrapped in availability checks everywhere it is used. If Tesla SOC is `unavailable`, automations continue working correctly using the Alfen power sensor.
 
@@ -118,9 +118,9 @@ The official Tesla integration can adjust polling dynamically based on car state
 
 | Use | Signal used | Fallback if unavailable |
 |---|---|---|
-| "Is car charging?" | `sensor.alfen_wallbox_active_power_total > 200W` | N/A — always available |
-| "Is car connected?" | `sensor.alfen_wallbox_status != 'A'` | N/A — always available |
-| SOC in notifications | `sensor.tesla_soc_if_available` | Shows "Tesla SoC: niet beschikbaar" |
+| "Is car charging?" | `sensor.alfen_wallbox_active_power_total_socket_1 > 200W` | N/A — always available |
+| "Is car connected?" | `sensor.alfen_wallbox_status_code_socket_1 != 'A'` | N/A — always available |
+| SOC in notifications | `sensor.tesla_soc_if_available` | Shows "Tesla SoC: unavailable" |
 | Emergency charge | `sensor.tesla_battery_level < ev_minimum_soc` | No emergency charge (safe default) |
 
 ---

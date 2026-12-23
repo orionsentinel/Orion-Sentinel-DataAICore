@@ -14,9 +14,8 @@
 #
 #   Method B — YAML mode (lovelace in configuration.yaml):
 #     lovelace:
-#       mode: yaml
 #       dashboards:
-#         energy:
+#         energy-home:   # must contain a hyphen
 #           mode: yaml
 #           title: Energy
 #           icon: mdi:solar-power
@@ -36,7 +35,7 @@ views:
   # ════════════════════════════════════════════════════════════════════════════
   - path: overview
     title: "Overview"
-    icon: mdi:home-energy
+    icon: mdi:home-lightning-bolt
     type: masonry
     cards:
 
@@ -93,12 +92,12 @@ views:
           - entity: sensor.solaredge_i1_ac_power
             name: "Solar panels"
             icon: mdi:solar-power
-          - entity: sensor.homewizard_p1_active_power_w
+          - entity: sensor.p1_meter_power
             name: "Grid (+ import)"
             icon: mdi:transmission-tower
-          - entity: sensor.power_balance_w
-            name: "Balance"
-            icon: mdi:scale-balance
+          - entity: sensor.home_consumption_w
+            name: "Home use"
+            icon: mdi:home-lightning-bolt
           - entity: sensor.nord_pool_nl_current_price
             name: "Spot price"
             icon: mdi:currency-eur
@@ -116,7 +115,7 @@ views:
             name: "Grid import"
             icon: mdi:transmission-tower-import
           - entity: sensor.daily_energy_cost_eur
-            name: "Cost (est.)"
+            name: "Import cost"
             icon: mdi:cash
 
       # Status overview
@@ -166,6 +165,21 @@ views:
             name: "Peak hour dimming"
             icon: mdi:brightness-6
 
+      # Appliances
+      - type: entities
+        title: "Appliances"
+        entities:
+          - entity: sensor.siemens_dishwasher_operation_state  # ← replace
+            name: "Dishwasher"
+          - entity: input_boolean.dishwasher_overnight_queued
+            name: "Dishwasher: start in cheapest hours"
+          - entity: sensor.aeg_dryer_appliance_state           # ← replace
+            name: "Dryer"
+          - entity: input_boolean.dryer_overnight_queued
+            name: "Dryer: start in cheapest hours"
+          - entity: input_boolean.washer_overnight_queued
+            name: "Washing machine: start in cheapest hours"
+
   # ════════════════════════════════════════════════════════════════════════════
   # VIEW 2 — ENERGY
   # ════════════════════════════════════════════════════════════════════════════
@@ -182,6 +196,13 @@ views:
           - entity: sensor.nord_pool_nl_current_price
             name: "Current price"
             icon: mdi:currency-eur
+          - entity: sensor.energy_price_all_in
+            name: "All-in price (tax and VAT)"
+            icon: mdi:cash
+          - entity: sensor.today_price_min
+            name: "Lowest today"
+          - entity: sensor.today_price_max
+            name: "Highest today"
           - entity: sensor.price_spread_today
             name: "Spread today"
             icon: mdi:chart-bell-curve
@@ -194,6 +215,8 @@ views:
           - entity: binary_sensor.cheapest_4h_overnight
             name: "Cheapest 4h overnight"
             icon: mdi:moon-waning-crescent
+          - entity: sensor.cheapest_4h_overnight_start
+            name: "Cheapest 4h starts"
           - entity: binary_sensor.arbitrage_opportunity
             name: "Arbitrage opportunity"
             icon: mdi:chart-line-variant
@@ -217,12 +240,12 @@ views:
           - entity: sensor.solaredge_i1_ac_power
             name: "Solar production (W)"
             icon: mdi:solar-power
-          - entity: sensor.homewizard_p1_active_power_w
+          - entity: sensor.p1_meter_power
             name: "Grid +import/-export (W)"
             icon: mdi:transmission-tower
-          - entity: sensor.power_balance_w
-            name: "Balance (W)"
-            icon: mdi:scale-balance
+          - entity: sensor.home_consumption_w
+            name: "Home use (W)"
+            icon: mdi:home-lightning-bolt
           - entity: sensor.solar_self_consumption_pct
             name: "Self consumption (%)"
             icon: mdi:home-lightning-bolt
@@ -238,10 +261,10 @@ views:
         entities:
           - entity: sensor.solaredge_i1_ac_power
             name: "Solar W"
-          - entity: sensor.homewizard_p1_active_power_w
+          - entity: sensor.p1_meter_power
             name: "Grid W"
-          - entity: sensor.power_balance_w
-            name: "Balance W"
+          - entity: sensor.home_consumption_w
+            name: "Home use W"
 
       # Daily totals
       - type: entities
@@ -257,7 +280,7 @@ views:
             name: "Grid export (kWh)"
             icon: mdi:transmission-tower-export
           - entity: sensor.daily_energy_cost_eur
-            name: "Estimated cost (€)"
+            name: "Import cost (€)"
             icon: mdi:cash-multiple
 
       # Solar forecast
@@ -265,7 +288,7 @@ views:
         title: "Solar forecast"
         entities:
           - entity: sensor.solar_forecast_category
-            name: "Category today"
+            name: "Category tomorrow"
             icon: mdi:weather-sunny
           - entity: sensor.energy_production_tomorrow
             name: "Expected tomorrow (kWh)"
@@ -320,7 +343,7 @@ views:
 
       # Weather forecast
       - type: weather-forecast
-        entity: weather.home
+        entity: weather.forecast_home
         name: "Weather forecast"
         forecast_type: daily
         show_current: true
@@ -449,9 +472,6 @@ views:
           - entity: binary_sensor.p1_available
             name: "HomeWizard P1"
             icon: mdi:meter-electric
-          - entity: binary_sensor.nord_pool_online
-            name: "Nord Pool data"
-            icon: mdi:currency-eur
           - entity: sensor.price_freshness_ok
             name: "Price data fresh"
             icon: mdi:clock-check
@@ -466,15 +486,9 @@ views:
           - entity: binary_sensor.battery_change_allowed
             name: "Battery change (5 min)"
             icon: mdi:battery-clock
-          - entity: binary_sensor.alfen_change_allowed
-            name: "Alfen change (10 min)"
-            icon: mdi:ev-station
           - type: divider
           - entity: input_datetime.battery_last_mode_change
             name: "Last battery mode"
-            icon: mdi:clock-outline
-          - entity: input_datetime.alfen_last_change
-            name: "Last Alfen change"
             icon: mdi:clock-outline
           - entity: input_datetime.heating_last_adjustment
             name: "Last heating adjustment"
@@ -487,9 +501,12 @@ views:
           - entity: input_number.arbitrage_min_spread
             name: "Min. arbitrage spread (€/kWh)"
             icon: mdi:chart-bell-curve
-          - entity: input_number.network_tariff
-            name: "Network tariff (€/kWh)"
-            icon: mdi:transmission-tower
+          - entity: input_number.energy_tax
+            name: "Energy tax incl. VAT (€/kWh)"
+            icon: mdi:bank
+          - entity: input_number.supplier_markup
+            name: "Supplier markup incl. VAT (€/kWh)"
+            icon: mdi:cash-plus
 
       # Heating settings
       - type: entities

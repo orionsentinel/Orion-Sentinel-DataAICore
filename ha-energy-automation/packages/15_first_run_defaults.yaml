@@ -1,0 +1,103 @@
+---
+# 15_first_run_defaults.yaml
+# Fills in the starting values of the other packages ONCE, the first time each package
+# is present. After that your own values survive every restart. (An `initial:` in the
+# helper itself would overwrite your values at every restart, and would switch the kill
+# switch back on.)
+
+input_text:
+  energy_defaults_done:
+    name: "Packages with starting values filled in"
+    max: 255
+    icon: mdi:check-all
+
+automation:
+  - id: energy_first_run_defaults
+    alias: "System: fill in starting values once"
+    trigger:
+      - platform: homeassistant
+        event: start
+    action:
+      - repeat:
+          for_each:
+            - package: "02"
+              values:
+                input_boolean.energy_automation_enabled: "true"
+                input_boolean.allow_grid_battery_charge: "true"
+                input_number.energy_tax: "0.11085"
+                input_number.battery_charge_price_threshold: "0.02"
+                input_number.ev_charge_price_threshold: "0.08"
+                input_number.battery_min_soc: "20"
+                input_number.arbitrage_min_spread: "0.10"
+            - package: "07"
+              values:
+                input_number.ev_target_soc: "80"
+                input_number.ev_minimum_soc: "20"
+                input_number.ev_soc_manual: "50"
+                input_number.ev_battery_capacity_kwh: "75"
+                input_number.ev_charger_power_kw: "11"
+                input_datetime.ev_departure_time: "07:30:00"
+                input_boolean.ev_smart_charging_enabled: "true"
+            - package: "09"
+              values:
+                input_number.solar_sunny_day_threshold: "25"
+                input_number.solar_cloud_day_threshold: "8"
+            - package: "10"
+              values:
+                input_number.heating_setback_temp: "18"
+                input_number.heating_cold_snap_threshold: "2"
+                input_number.heating_cold_snap_boost: "1.0"
+            - package: "11"
+              values:
+                input_number.co2_alert_threshold_moderate: "800"
+                input_number.co2_alert_threshold_high: "1000"
+                input_number.co2_alert_threshold_critical: "1500"
+                input_number.humidity_high_threshold: "70"
+                input_number.humidity_low_threshold: "30"
+                input_boolean.co2_alerts_enabled: "true"
+            - package: "12"
+              values:
+                input_boolean.lighting_price_dimming_enabled: "true"
+                input_number.lighting_peak_brightness: "60"
+                input_number.lighting_sleep_brightness: "5"
+          sequence:
+            - if:
+                - condition: template
+                  value_template: >
+                    {{ repeat.item.package not in states('input_text.energy_defaults_done').split(',')
+                       and states[repeat.item['values'] | list | first] is not none }}
+              then:
+                - variables:
+                    package: "{{ repeat.item.package }}"
+                    vals: "{{ repeat.item['values'] }}"
+                - repeat:
+                    for_each: "{{ vals | list }}"
+                    sequence:
+                      - choose:
+                          - conditions: "{{ repeat.item.startswith('input_number.') }}"
+                            sequence:
+                              - service: input_number.set_value
+                                target:
+                                  entity_id: "{{ repeat.item }}"
+                                data:
+                                  value: "{{ vals[repeat.item] }}"
+                          - conditions: "{{ repeat.item.startswith('input_boolean.') }}"
+                            sequence:
+                              - service: input_boolean.turn_on
+                                target:
+                                  entity_id: "{{ repeat.item }}"
+                          - conditions: "{{ repeat.item.startswith('input_datetime.') }}"
+                            sequence:
+                              - service: input_datetime.set_datetime
+                                target:
+                                  entity_id: "{{ repeat.item }}"
+                                data:
+                                  time: "{{ vals[repeat.item] }}"
+                - service: input_text.set_value
+                  target:
+                    entity_id: input_text.energy_defaults_done
+                  data:
+                    value: >
+                      {{ (states('input_text.energy_defaults_done').split(',')
+                          | reject('in', ['', 'unknown', 'unavailable']) | list + [package]) | join(',') }}
+    mode: single

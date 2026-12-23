@@ -82,10 +82,10 @@ state attribute source = tesla_cloud
 
 **Verify:**
 ```
-sensor.homewizard_p1_active_power_w < -1000 for 5 min
+sensor.p1_meter_power < -1000 for 5 min
 Automation Traces → ev_solar_excess_charge → Success
 switch.alfen_wallbox_availability_manager = on
-input_text.ev_last_action → "Zonne-energie laden gestart"
+input_text.ev_last_action → "Solar charging — export: ..."
 ```
 
 **Stop (export drops):**
@@ -122,7 +122,7 @@ Second operation: Automation Traces → Condition not met (alfen_change_allowed 
 
 **Critical: NO current limit writes**
 ```
-grep -r "alfen_wallbox_max_station_current" packages/ scripts/
+grep -r "alfen_wallbox_max_station_current" packages/
 ```
 Must return 0 results. Any `number.set_value` targeting Alfen current limit would cause flash wear.
 
@@ -139,7 +139,7 @@ Must return 0 results. Any `number.set_value` targeting Alfen current limit woul
 - `ev_emergency_charge` fires
 - `alfen_change_allowed = on` check passes
 - Alfen enabled immediately regardless of price
-- Mobile notification: "EV noodladen gestart" with current price
+- Mobile notification: "EV emergency charging started" with current price
 
 **Verify:**
 ```
@@ -158,17 +158,17 @@ Mobile: notification with price and SOC
 **Expected:**
 - `ev_manual_override_start` fires
 - Alfen enabled immediately
-- `input_text.ev_last_action` logs "Handmatig laden gestart"
+- `input_text.ev_last_action` logs "Manual charging started"
 
 **Midnight reset:**
 - At 00:00:10, `ev_manual_override_stop` fires
 - `ev_charge_override` → off
-- Log: "Handmatig laden reset om middernacht"
+- Log: "Manual charging reset at midnight"
 
 **Verify:**
 ```
 Automation Traces → ev_manual_override_start → Success
-input_text.ev_last_action → "Handmatig laden gestart"
+input_text.ev_last_action → "Manual charging started"
 After midnight: input_boolean.ev_charge_override = off
 ```
 
@@ -180,7 +180,7 @@ After midnight: input_boolean.ev_charge_override = off
 
 **Expected:**
 - `ev_evening_reminder` fires
-- Mobile notification: "EV niet aangesloten" with cheapest hour prices
+- Mobile notification: "EV not plugged in" with the start of the cheapest hours
 - Includes deep link to dashboard
 
 **Not triggered if car connected:**

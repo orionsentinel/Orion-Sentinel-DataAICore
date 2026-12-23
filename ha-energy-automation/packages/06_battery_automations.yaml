@@ -10,7 +10,7 @@
 # ALL automations check:
 #   1. input_boolean.energy_automation_enabled (kill switch)
 #   2. sensor.price_freshness_ok (stale price guard)
-#   3. binary_sensor.modbus_available (hardware guard)
+#   3. binary_sensor.battery_hardware_available (hardware guard)
 #
 # ARBITRAGE GUARD:
 #   GRID_CHARGE and PEAK_DISCHARGE additionally require:
@@ -24,7 +24,7 @@
 #   3. solar_override: solar producing + battery low → SELF_CONSUME
 #   4. peak_discharge: expensive hour + SOC sufficient → PEAK_DISCHARGE
 #   5. hold_for_peak: cheap battery charged, expensive hour coming → HOLD
-#   6. hold_for_ev: EV charging, hold battery → HOLD
+#   6. hold_for_ev: in 07_alfen_ev_charging.yaml
 #   7. hourly_reset: fallback reset to SELF_CONSUME
 # ──────────────────────────────────────────────────────────────────────────────
 
@@ -33,7 +33,7 @@ automation:
   # RULE 1 — Forecast gate: block grid charge on sunny days
   # ─────────────────────────────────────────────────────────────────────────────
   - id: battery_forecast_gate
-    alias: "Batterij: voorspelling poort — geen laden bij zonnig weer"
+    alias: "Battery: forecast gate — no grid charging before a sunny day"
     description: >
       At 13:30 each day, after Nord Pool publishes D+1 prices and Forecast.Solar
       has updated, checks if tomorrow's solar forecast is sufficient to fill the
@@ -48,7 +48,7 @@ automation:
         entity_id: input_boolean.energy_automation_enabled
         state: "on"
       - condition: state
-        entity_id: binary_sensor.modbus_available
+        entity_id: binary_sensor.battery_hardware_available
         state: "on"
       - condition: template
         value_template: "{{ states('sensor.price_freshness_ok') == 'true' }}"
@@ -90,7 +90,7 @@ automation:
   # RULE 2 — Grid charge: cheap/negative price → GRID_CHARGE
   # ─────────────────────────────────────────────────────────────────────────────
   - id: battery_grid_charge_cheap_price
-    alias: "Batterij: laden van net bij goedkope prijs"
+    alias: "Battery: charge from grid at a cheap price"
     description: >
       Activates GRID_CHARGE when:
         - spot price < battery_charge_price_threshold (typically ≤ 2 ct/kWh), OR
@@ -118,7 +118,7 @@ automation:
         entity_id: input_boolean.energy_automation_enabled
         state: "on"
       - condition: state
-        entity_id: binary_sensor.modbus_available
+        entity_id: binary_sensor.battery_hardware_available
         state: "on"
       - condition: template
         value_template: "{{ states('sensor.price_freshness_ok') == 'true' }}"
@@ -138,6 +138,9 @@ automation:
           {% set has_arbitrage = is_state('binary_sensor.arbitrage_opportunity', 'on') %}
           {# Activate if: (price cheap enough OR negative) AND (arbitrage OK OR negative) #}
           {{ (spot <= threshold or is_negative) and (has_arbitrage or is_negative) }}
+      - condition: template
+        value_template: >
+          {{ states('input_select.battery_desired_mode') not in ['FORCE_CHARGE', 'FORCE_DISCHARGE'] }}
     action:
       - service: input_select.select_option
         target:
@@ -147,7 +150,7 @@ automation:
     mode: single
 
   - id: battery_grid_charge_stop
-    alias: "Batterij: stop laden van net — prijs niet meer goedkoop"
+    alias: "Battery: stop grid charging — price no longer cheap"
     description: "Stops GRID_CHARGE when cheap price window ends."
     trigger:
       - platform: state
@@ -172,7 +175,7 @@ automation:
     mode: single
 
   - id: battery_grid_charge_target_reached
-    alias: "Batterij: stop laden van net — doelwaarde bereikt"
+    alias: "Battery: stop grid charging — target reached"
     description: "Stops GRID_CHARGE when dynamic target SOC is reached."
     trigger:
       - platform: template
@@ -200,7 +203,7 @@ automation:
   # RULE 3 — Solar override: solar producing → SELF_CONSUME
   # ─────────────────────────────────────────────────────────────────────────────
   - id: battery_solar_override
-    alias: "Batterij: zonne-energie overschrijving — SELF_CONSUME"
+    alias: "Battery: solar override — SELF_CONSUME"
     description: >
       When solar starts producing, switches back to SELF_CONSUME so the
       battery can absorb solar excess. Only overrides GRID_CHARGE (not HOLD
@@ -217,7 +220,7 @@ automation:
         entity_id: input_select.battery_desired_mode
         state: "GRID_CHARGE"
       - condition: state
-        entity_id: binary_sensor.modbus_available
+        entity_id: binary_sensor.battery_hardware_available
         state: "on"
     action:
       - service: input_select.select_option
@@ -231,7 +234,7 @@ automation:
   # RULE 4 — Peak discharge: expensive hour → PEAK_DISCHARGE
   # ─────────────────────────────────────────────────────────────────────────────
   - id: battery_peak_discharge
-    alias: "Batterij: ontladen tijdens piekuur"
+    alias: "Battery: discharge during expensive hours"
     description: >
       During expensive hours (top 25% of today's prices), forces battery to
       discharge to cover household load and reduce grid import.
@@ -250,7 +253,7 @@ automation:
         entity_id: input_boolean.energy_automation_enabled
         state: "on"
       - condition: state
-        entity_id: binary_sensor.modbus_available
+        entity_id: binary_sensor.battery_hardware_available
         state: "on"
       - condition: template
         value_template: "{{ states('sensor.price_freshness_ok') == 'true' }}"
@@ -279,7 +282,7 @@ automation:
     mode: single
 
   - id: battery_peak_discharge_stop
-    alias: "Batterij: stop ontladen — piekuur voorbij"
+    alias: "Battery: stop discharging — expensive hours over"
     description: "Stops PEAK_DISCHARGE when expensive hour ends."
     trigger:
       - platform: state
@@ -304,9 +307,9 @@ automation:
   # RULE 5a — Hold for peak: pre-charge look-ahead → HOLD before expensive hour
   # ─────────────────────────────────────────────────────────────────────────────
   - id: battery_hold_for_peak_lookahead
-    alias: "Batterij: HOLD voor aankomend piekuur — bewaar lading"
+    alias: "Battery: HOLD before expensive hours — keep the charge"
     description: >
-      At :45 each hour, looks ahead 1-2 hours into Nord Pool's today price list
+      At :45 each hour, looks 1-2 hours ahead in the Nord Pool prices
       and switches to HOLD if an expensive hour (top 25%) is coming up.
       This preserves battery charge accumulated from solar or cheap grid charging
       so it is available when PEAK_DISCHARGE activates.
@@ -327,7 +330,7 @@ automation:
         entity_id: input_boolean.energy_automation_enabled
         state: "on"
       - condition: state
-        entity_id: binary_sensor.modbus_available
+        entity_id: binary_sensor.battery_hardware_available
         state: "on"
       - condition: template
         value_template: "{{ states('sensor.price_freshness_ok') == 'true' }}"
@@ -343,21 +346,9 @@ automation:
         value_template: >
           {{ states('input_select.battery_desired_mode') in ['SELF_CONSUME', 'GRID_CHARGE'] }}
         # Don't override HOLD, FORCE_CHARGE, FORCE_DISCHARGE, or PEAK_DISCHARGE.
-      - condition: template
-        value_template: >
-          {# Check if the next 1 or 2 hours is expensive (top 25% of today's prices). #}
-          {% set prices = state_attr('sensor.nord_pool_nl_current_price', 'today') %}
-          {% if prices and prices | length == 24 %}
-            {% set h = now().hour %}
-            {% set sorted = prices | map('float', 0) | sort | list %}
-            {% set p75_idx = (sorted | length * 0.75) | int %}
-            {% set p75 = sorted[p75_idx] %}
-            {% set next1 = prices[h + 1] | float(0) if h + 1 < 24 else 0 %}
-            {% set next2 = prices[h + 2] | float(0) if h + 2 < 24 else 0 %}
-            {{ next1 >= p75 or next2 >= p75 }}
-          {% else %}
-            false
-          {% endif %}
+      - condition: state
+        entity_id: binary_sensor.expensive_hour_soon
+        state: "on"
       - condition: template
         value_template: >
           {# Battery must have enough charge to be worth holding. #}
@@ -375,21 +366,12 @@ automation:
           entity_id: input_text.battery_last_action
         data:
           value: >
-            {{ now().strftime('%H:%M') }} HOLD: piekuur verwacht om
-            {%- set h = now().hour %}
-            {%- set prices = state_attr('sensor.nord_pool_nl_current_price', 'today') %}
-            {%- if prices and prices | length == 24 %}
-              {%- set sorted = prices | map('float', 0) | sort | list %}
-              {%- set p75_idx = (sorted | length * 0.75) | int %}
-              {%- set p75 = sorted[p75_idx] %}
-              {%- if prices[h + 1] | float(0) >= p75 %} {{ h + 1 }}:00
-              {%- else %} {{ h + 2 }}:00
-              {%- endif %}
-            {%- endif %} — SoC {{ states('sensor.solaredge_b1_state_of_energy') | float(0) | round(0) }}%
+            {{ now().strftime('%H:%M') }} HOLD: expensive hour coming — battery at
+            {{ states('sensor.solaredge_b1_state_of_energy') | float(0) | round(0) }}%
     mode: single
 
   - id: battery_hold_exit_after_peak
-    alias: "Batterij: exit HOLD na piekuur"
+    alias: "Battery: leave HOLD after expensive hours"
     description: >
       Returns to SELF_CONSUME when an expensive hour ends and battery is still in HOLD.
       This handles the case where PEAK_DISCHARGE didn't activate (e.g. SOC was too low
@@ -409,21 +391,9 @@ automation:
       - condition: state
         entity_id: input_select.battery_desired_mode
         state: "HOLD"
-      - condition: template
-        value_template: >
-          {# Stay in HOLD if another expensive hour is coming in the next 2 hours. #}
-          {% set prices = state_attr('sensor.nord_pool_nl_current_price', 'today') %}
-          {% if prices and prices | length == 24 %}
-            {% set h = now().hour %}
-            {% set sorted = prices | map('float', 0) | sort | list %}
-            {% set p75_idx = (sorted | length * 0.75) | int %}
-            {% set p75 = sorted[p75_idx] %}
-            {% set next1 = prices[h + 1] | float(0) if h + 1 < 24 else 0 %}
-            {% set next2 = prices[h + 2] | float(0) if h + 2 < 24 else 0 %}
-            {{ not (next1 >= p75 or next2 >= p75) }}
-          {% else %}
-            true
-          {% endif %}
+      - condition: state
+        entity_id: binary_sensor.expensive_hour_soon
+        state: "off"
     action:
       - service: input_select.select_option
         target:
@@ -435,74 +405,14 @@ automation:
           entity_id: input_text.battery_last_action
         data:
           value: >
-            {{ now().strftime('%H:%M') }} → SELF_CONSUME: piekuur voorbij, HOLD vrijgegeven
-    mode: single
-
-  # ─────────────────────────────────────────────────────────────────────────────
-  # RULE 5b — Hold for EV: EV charging → don't discharge battery
-  # ─────────────────────────────────────────────────────────────────────────────
-  - id: battery_hold_for_ev_charging
-    alias: "Batterij: HOLD tijdens EV laden"
-    description: >
-      When EV is actively charging (>500W), puts battery in HOLD mode so the
-      battery doesn't discharge to cover EV load. The EV should draw from the
-      grid during cheap hours, not drain the battery.
-      Only activates when current mode is SELF_CONSUME (doesn't override PEAK_DISCHARGE).
-    trigger:
-      - platform: numeric_state
-        entity_id: sensor.alfen_wallbox_active_power_total
-        above: 500
-        for: "00:02:00"
-    condition:
-      - condition: state
-        entity_id: input_boolean.energy_automation_enabled
-        state: "on"
-      - condition: state
-        entity_id: binary_sensor.modbus_available
-        state: "on"
-      - condition: state
-        entity_id: input_select.battery_desired_mode
-        state: "SELF_CONSUME"
-    action:
-      - service: input_select.select_option
-        target:
-          entity_id: input_select.battery_desired_mode
-        data:
-          option: "HOLD"
-    mode: single
-
-  - id: battery_resume_after_ev
-    alias: "Batterij: herstel SELF_CONSUME na EV laden"
-    description: "Returns to SELF_CONSUME when EV charging stops."
-    trigger:
-      - platform: numeric_state
-        entity_id: sensor.alfen_wallbox_active_power_total
-        below: 100
-        for: "00:05:00"
-    condition:
-      - condition: state
-        entity_id: input_boolean.energy_automation_enabled
-        state: "on"
-      - condition: state
-        entity_id: input_select.battery_desired_mode
-        state: "HOLD"
-      - condition: template
-        value_template: >
-          {{ not is_state('binary_sensor.is_expensive_hour', 'on') }}
-        # Don't exit HOLD if it's still an expensive hour — stay held.
-    action:
-      - service: input_select.select_option
-        target:
-          entity_id: input_select.battery_desired_mode
-        data:
-          option: "SELF_CONSUME"
+            {{ now().strftime('%H:%M') }} → SELF_CONSUME: expensive hours over, HOLD released
     mode: single
 
   # ─────────────────────────────────────────────────────────────────────────────
   # RULE 6 — Minimum SOC guard: battery too low → stop discharging
   # ─────────────────────────────────────────────────────────────────────────────
   - id: battery_low_soc_stop_discharge
-    alias: "Batterij: stop ontladen — minimale SoC bereikt"
+    alias: "Battery: stop discharging — minimum charge level reached"
     description: >
       Emergency fallback: when battery drops to minimum SOC during PEAK_DISCHARGE,
       immediately switch to SELF_CONSUME to stop further discharge.
@@ -526,10 +436,10 @@ automation:
           option: "SELF_CONSUME"
       - service: !secret notify_target
         data:
-          title: "🔋 Batterij minimale SoC bereikt"
+          title: "🔋 Battery at minimum charge level"
           message: >
-            Batterij SoC is gedaald tot minimale waarde ({{ states('input_number.battery_min_soc') }}%).
-            Piekontladen gestopt. Teruggeschakeld naar SELF_CONSUME.
+            The battery dropped to its minimum level ({{ states('input_number.battery_min_soc') }}%).
+            Discharging stopped. Back to SELF_CONSUME.
           data:
             tag: battery_low_soc
     mode: single
@@ -538,7 +448,7 @@ automation:
   # RULE 7 — Hourly reset: fallback to SELF_CONSUME
   # ─────────────────────────────────────────────────────────────────────────────
   - id: battery_hourly_fallback_reset
-    alias: "Batterij: uurlijkse terugval naar SELF_CONSUME"
+    alias: "Battery: hourly fallback to SELF_CONSUME"
     description: >
       Every hour at :05, resets to SELF_CONSUME if no other rule has set a
       specific mode. This is a safety net to prevent getting stuck in a stale

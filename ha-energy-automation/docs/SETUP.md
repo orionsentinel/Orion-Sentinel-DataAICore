@@ -30,33 +30,31 @@ homeassistant:
   packages: !include_dir_named packages
 ```
 
-Create the directory `/config/packages/` and copy all YAML files from the `packages/` directory of this repo into it.
+Create `/config/packages/` and copy the files you need from `packages/`:
 
-**Verify the packages directory:**
-```
-/config/
-├── configuration.yaml
-├── packages/
-│   ├── 00_secrets_template.yaml
-│   ├── 01_system_watchdogs.yaml
-│   ├── 02_energy_prices.yaml
-│   ├── 03_solaredge.yaml
-│   ├── 04_battery_state_machine.yaml
-│   ├── 05_battery_automations.yaml
-│   ├── 06_alfen_ev_charging.yaml
-│   ├── 07_appliances.yaml
-│   └── 08_solar_forecast.yaml
-└── secrets.yaml  ← you create this from template
-```
+| File | Needs | Install it? |
+|---|---|---|
+| `01_system_watchdogs` | - | Yes |
+| `02_energy_prices` | Nord Pool (official) | Yes |
+| `03_derived_signals`, `04_solaredge` | P1 meter, solar inverter | Yes |
+| `05_battery_state_machine`, `06_battery_automations`, `16_battery_manual_control` | A real SolarEdge battery | Not until you have one |
+| `07_alfen_ev_charging`, `17_alfen_session` | An Alfen charger | Only with a charger |
+| `08_appliances`, `13_appliances_cloud` | Smart plug, Home Connect, Electrolux | Yes, after replacing entity names |
+| `09_solar_forecast` | Forecast.Solar (official) | Yes |
+| `10_climate_heating` | Tado, weather | Optional, see the note in the file |
+| `11_air_quality` | CO2/humidity sensors | Only with sensors |
+| `12_lighting` | Philips Hue, Adaptive Lighting (HACS) | Optional |
+| `14_battery_simulation` | Nord Pool, P1 meter, inverter | Yes, see [BATTERY_SIMULATION.md](BATTERY_SIMULATION.md) |
+| `15_first_run_defaults` | - | Yes: fills in starting values once |
 
 ---
 
 ## Step 3: Create `secrets.yaml`
 
-Copy `packages/00_secrets_template.yaml` to `/config/secrets.yaml` (note: NOT in the packages folder) and fill in your actual values:
+Copy `secrets.yaml.template` to `/config/secrets.yaml` (note: NOT in the packages folder) and fill in your actual values:
 
 ```bash
-cp packages/00_secrets_template.yaml /config/secrets.yaml
+cp secrets.yaml.template /config/secrets.yaml
 ```
 
 Then edit `/config/secrets.yaml`:
@@ -82,13 +80,11 @@ Then edit `/config/secrets.yaml`:
 **Assign a static DHCP reservation** for the P1 meter's MAC address in your router.
 
 Expected entity names (device name may differ):
-- `sensor.p1_meter_active_power_import_l1_w` (phase L1)
-- `sensor.p1_meter_active_power_import_l2_w` (phase L2)
-- `sensor.p1_meter_active_power_import_l3_w` (phase L3)
-- `sensor.p1_meter_total_power_import_kwh`
-- `sensor.p1_meter_total_power_export_kwh`
+- `sensor.p1_meter_power` (whole house, all phases; negative = export)
+- `sensor.p1_meter_energy_import`
+- `sensor.p1_meter_energy_export`
 
-> The SE10000H is a single-phase inverter (L1). For whole-house consumption, sum all three phases from the P1 meter.
+> House consumption = inverter output + P1 power (`sensor.home_consumption_w`).
 
 ---
 
@@ -102,12 +98,11 @@ Expected entity names (device name may differ):
 
 Expected entity: `sensor.nord_pool_nl_current_price`
 
-The sensor's attributes contain `today` and `tomorrow` price arrays (24 values each).
+The official integration has no price list in its attributes. `02_energy_prices.yaml` fetches the
+list with the action `nordpool.get_prices_for_date` and stores it in `sensor.nord_pool_prices`.
 
-> **If using Frank Energie instead of Nord Pool directly:**
-> Install HACS integration "Frank Energie" and replace `sensor.nord_pool_nl_current_price` with `sensor.frank_energie_current_price` in `02_energy_prices.yaml`. Frank prices are already all-in — remove the tax calculation from the `energy_price_all_in` template.
-
-> **Tibber users:** Use `sensor.tibber_price_current` and similar approach.
+> **Frank Energie, Tibber and other dynamic contracts:** keep Nord Pool. These suppliers pass on the
+> Nord Pool price plus their own markup. Enter that markup (incl. VAT) as "Supplier markup".
 
 ---
 
@@ -122,14 +117,13 @@ The sensor's attributes contain `today` and `tomorrow` price arrays (24 values e
 3. Optionally get a free API key at `forecast.solar` for more accurate data
 
 **Expected entities:**
-- `sensor.forecast_solar_energy_production_today`
-- `sensor.forecast_solar_energy_production_tomorrow`
-- `sensor.forecast_solar_energy_current_hour`
+- `sensor.energy_production_today`
+- `sensor.energy_production_tomorrow`
 
 **Alternative: Solcast (more accurate)**
 Register at `toolkit.solcast.com.au` (free tier: 10 calls/day).
 Install via HACS: "Solcast PV Solar".
-Then update entity names in `08_solar_forecast.yaml` (see comments in that file).
+Then update entity names in `09_solar_forecast.yaml` (see comments in that file).
 
 ---
 
@@ -196,8 +190,8 @@ After configuration, verify:
 
 **Verify session status:**
 - `binary_sensor.alfen_wallbox_https_api_login_status` should be `on`
-- `sensor.alfen_wallbox_status` should show a value (A=no car, B=car connected, C=charging)
-- `sensor.alfen_wallbox_active_power_total` should show charging power in W
+- `sensor.alfen_wallbox_status_code_socket_1` should show a value (A=no car, B=car connected, C=charging)
+- `sensor.alfen_wallbox_active_power_total_socket_1` should show charging power in W
 
 **⚠️ Do NOT open Eve Connect or 50five app while HA is connected — see docs/ALFEN_WARNING.md**
 
@@ -224,32 +218,23 @@ All EV charging decisions use the Alfen charger's power sensor.
 | Integration | Purpose | Required? |
 |---|---|---|
 | **SolarEdge Modbus Multi** | Inverter + battery control | ✅ Required |
-| **AIO Energy Management** | Cheapest/most expensive hour scheduling | ✅ Required |
-| **alfen_wallbox** (leeyuentuen) | Alfen Eve control | ✅ Required |
+| **alfen_wallbox** (leeyuentuen) | Alfen Eve control | Only with an Alfen charger |
 | **tesla_custom** (alandtse) | Tesla data (if not using official) | Optional |
 | **Solcast PV Solar** | Better solar forecast | Optional |
 | **Frank Energie** | Frank Energie pricing (if Frank customer) | Optional |
-
-### Frontend Cards (HACS → Frontend)
-
-| Card | Purpose | Required for dashboard? |
-|---|---|---|
-| **Mushroom Cards** | Status chips and template cards | ✅ Yes |
-| **ApexCharts Card** | Price bar chart | ✅ Yes |
-| **Mini Graph Card** | Power history graphs | ✅ Yes |
 
 ---
 
 ## Step 12: Dashboard Setup
 
 1. Go to **Settings → Dashboards → + Add Dashboard**
-2. Name: `Energie`, Icon: `mdi:solar-power`, URL path: `energy`
+2. Name: `Energy`, Icon: `mdi:solar-power`, URL path: `energy-home`
 3. Open the new dashboard
 4. Click **⋮ (three dots) → Edit Dashboard → Raw configuration editor**
 5. Replace the entire content with `dashboards/energy_dashboard.yaml`
 6. Click **Save**
 
-> **Note:** Requires all HACS frontend cards (Step 11) installed first.
+> **Note:** Only built-in cards are used.
 > Battery-related cards will show "unavailable" until battery is installed.
 
 ---
@@ -276,7 +261,7 @@ Compare the output with entity names used in the package files. If they differ, 
 
 Also replace these placeholders in package files:
 ```bash
-grep -r "← replace" packages/ scripts/
+grep -r "← replace" packages/
 ```
 
 ---
@@ -285,12 +270,12 @@ grep -r "← replace" packages/ scripts/
 
 - [ ] HA Config check passes: **Settings → System → Check Configuration**
 - [ ] `sensor.price_freshness_ok` = `true`
-- [ ] `sensor.energy_price_all_in` shows a reasonable value (€0.10–€0.40)
-- [ ] `sensor.solar_production_w` = 0 (night) or a positive value (daytime)
+- [ ] `sensor.energy_price_all_in` shows a reasonable value (spot × 1.21 + energy tax + supplier markup). Set your own rates on the dashboard, tab System
+- [ ] `sensor.home_consumption_w` matches what your P1 meter and inverter show
 - [ ] `binary_sensor.modbus_available` = `on`
-- [ ] `sensor.alfen_wallbox_status` not `unavailable`
+- [ ] `sensor.alfen_wallbox_status_code_socket_1` not `unavailable`
 - [ ] `binary_sensor.alfen_wallbox_https_api_login_status` = `on`
-- [ ] `binary_sensor.cheapest_4h_overnight` exists (from AIO Energy Management)
+- [ ] `binary_sensor.cheapest_4h_overnight` exists and `sensor.cheapest_4h_overnight_start` shows a time after about 14:00
 - [ ] No errors in **Settings → System → Logs** related to the packages
 - [ ] Notifications work: trigger the negative price test (set threshold high temporarily)
 
@@ -302,8 +287,6 @@ The Netherlands observes CET (UTC+1 winter) and CEST (UTC+2 summer).
 DST transitions occur on the **last Sunday of March** (spring forward) and **last Sunday of October** (fall back).
 
 **Potential issues on DST transition days:**
-- AIO Energy Management overnight windows may shift by 1 hour
 - Fixed time triggers (09:00, 13:30, 20:30, 22:00) fire at the "wrong" solar time
-- Nord Pool typically publishes D+1 prices relative to CEST/CET — AIO handles this
 
 **Recommended:** On DST transition days, manually verify that overnight appliance scheduling runs as expected and check `binary_sensor.cheapest_4h_overnight` timing.

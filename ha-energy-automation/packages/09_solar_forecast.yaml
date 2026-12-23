@@ -5,7 +5,7 @@
 #
 # Uses the Forecast.Solar integration (no HACS needed — built into HA).
 # Install via: Settings → Integrations → + Add → Forecast.Solar
-# Configuration: 4 kWp, azimuth 180° (south), tilt 35°, NL location.
+# Enter your own panel power (kWp), direction and tilt there.
 #
 # Provides:
 #   - sensor.solar_forecast_tomorrow_kwh — tomorrow's expected production
@@ -19,24 +19,22 @@
 # ── Solar forecast helpers ──────────────────────────────────────────────────────
 input_number:
   solar_sunny_day_threshold:
-    name: "Zon: drempel voor zonnige dag (kWh)"
+    name: "Solar: sunny day threshold (kWh)"
     min: 10
     max: 50
     step: 1
     unit_of_measurement: "kWh"
     icon: mdi:weather-sunny
-    initial: 25
     # Forecast above this = "sunny day" → limit grid battery charge.
     # Calibrate after a few weeks: note actual production on clear summer/winter days.
 
   solar_cloud_day_threshold:
-    name: "Zon: drempel voor bewolkte dag (kWh)"
+    name: "Solar: cloudy day threshold (kWh)"
     min: 0
     max: 20
     step: 1
     unit_of_measurement: "kWh"
     icon: mdi:weather-cloudy
-    initial: 8
     # Forecast below this = "cloudy day" → allow full grid battery charge.
     # Between cloudy and sunny threshold = "partly cloudy".
 
@@ -46,16 +44,9 @@ template:
       - name: "solar_forecast_tomorrow_kwh"
         unique_id: solar_forecast_tomorrow_kwh
         unit_of_measurement: "kWh"
-        device_class: energy
-        state_class: measurement
         icon: mdi:solar-power
         state: >
-          {% set forecast = state_attr('sensor.energy_production_tomorrow', 'wh_days') %}
-          {% if forecast is not none %}
-            {{ (forecast | float(0) / 1000) | round(2) }}
-          {% else %}
-            {{ states('sensor.energy_production_tomorrow') | float(0) | round(2) }}
-          {% endif %}
+          {{ states('sensor.energy_production_tomorrow') | float | round(2) }}
         availability: >
           {{ states('sensor.energy_production_tomorrow') not in ['unavailable', 'unknown'] }}
         # Note: entity name may differ depending on your Forecast.Solar configuration.
@@ -88,7 +79,6 @@ template:
       - name: "battery_grid_topup_needed_kwh"
         unique_id: battery_grid_topup_needed_kwh
         unit_of_measurement: "kWh"
-        device_class: energy
         icon: mdi:battery-arrow-up
         state: >
           {# Estimated grid top-up needed = battery gap that solar won't cover #}
@@ -129,11 +119,10 @@ template:
         unique_id: good_solar_day_today
         device_class: light
         state: >
-          {% set solar_now = states('sensor.solaredge_i1_ac_power') | float(0) %}
-          {% set forecast = states('sensor.solar_forecast_tomorrow_kwh') | float(0) %}
-          {{ solar_now > 1000 or forecast >= 15 }}
-        # Proxy for "is it a good solar day". True if producing >1kW now or
-        # forecast suggests >15 kWh total.
+          {{ states('sensor.energy_production_today') | float >= 15 }}
+        availability: >
+          {{ is_number(states('sensor.energy_production_today')) }}
+        # Forecast.Solar expects 15 kWh or more today.
 
 # ── Solar forecast automations ─────────────────────────────────────────────────
 automation:
@@ -141,7 +130,7 @@ automation:
   # Daily 14:00 forecast fault check
   # ─────────────────────────────────────────────────────────────────────────────
   - id: solar_forecast_fault_check
-    alias: "Zon: dagelijkse prognose foutcontrole om 14:00"
+    alias: "Solar: daily forecast check at 14:00"
     description: >
       At 14:00 checks whether the solar forecast seems implausibly low.
       Forecast.Solar occasionally returns 0 kWh when the API is unavailable
@@ -158,23 +147,23 @@ automation:
       - condition: template
         value_template: >
           {% set month = now().month %}
-          {% set forecast = states('sensor.solar_forecast_tomorrow_kwh') | float(0) %}
+          {% set forecast = states('sensor.solar_forecast_tomorrow_kwh') | float(99) %}
           {# Only flag in summer (April-September) when zero forecast is suspicious #}
           {{ month >= 4 and month <= 9 and forecast < 0.5 }}
     action:
       - service: !secret notify_target
         data:
-          title: "☁️ Zonneprognose onverwacht laag"
+          title: "☁️ Solar forecast unexpectedly low"
           message: >
-            De zonne-energieprognose voor morgen is {{ states('sensor.solar_forecast_tomorrow_kwh') }} kWh.
-            Dit lijkt laag voor {{ now().strftime('%B') }}.
+            Tomorrow's solar forecast is {{ states('sensor.solar_forecast_tomorrow_kwh') }} kWh.
+            That looks low for {{ now().strftime('%B') }}.
 
-            Mogelijke oorzaak:
-            • Forecast.Solar API tijdelijk niet beschikbaar
-            • Integratie nog niet ververst (verwacht na ~14:00)
+            Possible cause:
+            • Forecast.Solar is temporarily unavailable
+            • The integration has not refreshed yet
 
-            Controleer: Instellingen → Integraties → Forecast.Solar → vernieuwen.
-            Als prognose klopt: bewolkte dag verwacht.
+            Check: Settings → Devices & services → Forecast.Solar → reload.
+            If the forecast is right, expect a cloudy day.
           data:
             tag: solar_forecast_low
     mode: single

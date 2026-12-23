@@ -39,7 +39,7 @@ Developer Tools → States → sensor.price_spread_today > 0.10
 **Expected:**
 - `battery_grid_charge_cheap_price` automation triggers
 - `input_select.battery_desired_mode` → GRID_CHARGE
-- `sensor.battery_mode_reason` shows "Laden van net — spotprijs: X €/kWh"
+- `sensor.battery_mode_reason` shows "Grid charging — spot price: X €/kWh"
 - After executor runs: SolarEdge Modbus receives "Charge from Grid" command
 - `input_datetime.battery_last_mode_change` updates
 
@@ -47,7 +47,7 @@ Developer Tools → States → sensor.price_spread_today > 0.10
 ```
 Automation Traces → battery_grid_charge_cheap_price → Success
 Developer Tools → States → input_select.battery_desired_mode = GRID_CHARGE
-Logbook → "Charge from Grid" sent to select.solaredge_i1_storage_default_mode
+Logbook → "Charge from Solar Power and Grid" sent to select.solaredge_i1_storage_command_mode
 ```
 
 ---

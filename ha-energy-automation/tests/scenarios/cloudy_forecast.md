@@ -39,12 +39,12 @@ sensor.solar_forecast_category = cloudy (if forecast < 8 kWh)
 
 **Expected:**
 - `sensor.battery_target_soc = 80`
-- Attribute `reason` = "Bewolkt + hoge spreiding — extra laden voor arbitrage"
+- Attribute `reason` = "Cloudy + large price spread — charge extra"
 
 **Verify:**
 ```
 Developer Tools → States → sensor.battery_target_soc = 80
-State attributes → reason = "Bewolkt + hoge spreiding..."
+State attributes → reason = "Cloudy + large price spread..."
 ```
 
 ---
@@ -123,12 +123,12 @@ input_select.battery_desired_mode = SELF_CONSUME
 
 **Expected:**
 - `solar_forecast_fault_check` fires at 14:00
-- Notification: "Zonneprognose onverwacht laag"
+- Notification: "Solar forecast unexpectedly low"
 - Prompts user to verify Forecast.Solar integration
 
 **Verify:**
 ```
-Mobile: notification "Zonneprognose onverwacht laag" received
+Mobile: notification "Solar forecast unexpectedly low" received
 Automation Traces → solar_forecast_fault_check → Success
 ```
 

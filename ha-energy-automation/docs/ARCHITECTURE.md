@@ -120,7 +120,6 @@ The GRID_CHARGE rule stops charging when `battery_target_soc` is reached (not a 
 sensor.nord_pool_nl_current_price (Nord Pool integration)
   └── sensor.price_freshness_ok
   └── sensor.energy_price_all_in
-  └── sensor.today_price_min/max/avg
   └── sensor.price_spread_today
         └── binary_sensor.arbitrage_opportunity
               └── 06_battery_automations: GRID_CHARGE guard
@@ -128,6 +127,11 @@ sensor.nord_pool_nl_current_price (Nord Pool integration)
   └── binary_sensor.is_cheap_hour
   └── binary_sensor.is_expensive_hour
   └── binary_sensor.is_negative_price
+
+sensor.nord_pool_prices (hourly list, action nordpool.get_prices_for_date)
+  └── sensor.today_price_min/max/avg
+  └── sensor.cheapest_4h_overnight_start
+  └── binary_sensor.expensive_hour_soon
 
 sensor.solaredge_i1_ac_power (SolarEdge Modbus Multi)
   └── binary_sensor.modbus_available
@@ -139,7 +143,7 @@ sensor.solaredge_b1_state_of_energy (SolarEdge Modbus Multi)
   └── sensor.battery_target_soc
   └── binary_sensor.battery_hardware_available
 
-sensor.homewizard_p1_active_power_w (HomeWizard P1)
+sensor.p1_meter_power (HomeWizard P1)
   └── binary_sensor.p1_available
   └── binary_sensor.exporting_to_grid
 
@@ -187,7 +191,7 @@ input_select → battery_mode_executor triggers
   └── modbus_available AND battery_hardware_available?
   └── FORCE mode? → bypass rate limit
   └── rate limit OK? → write to Modbus
-  └── Rate limited → log, skip write
+  └── Rate limited → wait, then write the newest request
 ```
 
 ---
@@ -196,9 +200,9 @@ input_select → battery_mode_executor triggers
 
 | File | Layer | Responsibility |
 |---|---|---|
-| `packages/00_secrets_template.yaml` | — | Template for credentials |
+| `secrets.yaml.template` | — | Template for credentials |
 | `packages/01_system_watchdogs.yaml` | 0 | Watchdogs, shared helpers, startup resets |
-| `packages/02_energy_prices.yaml` | 2 | Price sensors, kill switch, AIO config |
+| `packages/02_energy_prices.yaml` | 2 | Price list, price signals, kill switch |
 | `packages/03_derived_signals.yaml` | 2 | All computed/derived sensors |
 | `packages/04_solaredge.yaml` | 1 | Raw pass-through + availability + utility meters |
 | `packages/05_battery_state_machine.yaml` | 3+4 | State machine + sole Modbus writer |
@@ -206,8 +210,8 @@ input_select → battery_mode_executor triggers
 | `packages/07_alfen_ev_charging.yaml` | 3+4 | EV charging logic + Alfen switch control |
 | `packages/08_appliances.yaml` | 3 | Appliance scheduling |
 | `packages/09_solar_forecast.yaml` | 2+3 | Forecast sensors + grid charge gate |
-| `scripts/battery_mode_override.yaml` | 4 | Manual battery scripts |
-| `scripts/alfen_session_manager.yaml` | 4 | Alfen session management |
+| `packages/16_battery_manual_control.yaml` | 4 | Manual battery scripts |
+| `packages/17_alfen_session.yaml` | 4 | Alfen session management |
 | `dashboards/energy_dashboard.yaml` | — | Lovelace dashboard |
 
 ---

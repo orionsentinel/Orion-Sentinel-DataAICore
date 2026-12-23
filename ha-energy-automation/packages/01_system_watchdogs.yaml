@@ -63,7 +63,6 @@ input_boolean:
   negative_price_notified:
     name: "Negative price: notification sent"
     icon: mdi:bell-check
-    initial: false
     # Used to debounce negative price notifications — reset at midnight.
 
 # ── Watchdog automations ───────────────────────────────────────────────────────
@@ -134,9 +133,13 @@ automation:
           entity_id: input_select.battery_desired_mode
         data:
           option: "SELF_CONSUME"
-      - service: switch.turn_off
-        target:
-          entity_id: switch.alfen_wallbox_availability_manager
+      - if:
+          - condition: template
+            value_template: "{{ has_value('switch.alfen_wallbox_availability_manager') }}"
+        then:
+          - service: switch.turn_off
+            target:
+              entity_id: switch.alfen_wallbox_availability_manager
       - service: input_text.set_value
         target:
           entity_id: input_text.system_last_alert
@@ -148,8 +151,7 @@ automation:
           title: "🔴 Energy automations disabled"
           message: >
             The global kill switch has been turned off.
-            Battery set to SELF_CONSUME.
-            Alfen charging stopped.
+            A battery (if installed) goes to SELF_CONSUME, an Alfen charger (if installed) stops.
 
             Re-enable the kill switch via the dashboard to resume automations.
           data:
@@ -176,12 +178,7 @@ automation:
     condition:
       - condition: template
         value_template: >
-          {% set last = states('input_datetime.last_modbus_alert') %}
-          {% if last in ['unknown', 'unavailable', 'none'] %}
-            true
-          {% else %}
-            {{ (now() - strptime(last, '%Y-%m-%d %H:%M:%S')).total_seconds() > 3600 }}
-          {% endif %}
+          {{ as_timestamp(now()) - state_attr('input_datetime.last_modbus_alert', 'timestamp') | float(0) > 3600 }}
     action:
       - service: input_datetime.set_datetime
         target:
@@ -268,12 +265,7 @@ automation:
     condition:
       - condition: template
         value_template: >
-          {% set last = states('input_datetime.last_alfen_alert') %}
-          {% if last in ['unknown', 'unavailable', 'none'] %}
-            true
-          {% else %}
-            {{ (now() - strptime(last, '%Y-%m-%d %H:%M:%S')).total_seconds() > 1800 }}
-          {% endif %}
+          {{ as_timestamp(now()) - state_attr('input_datetime.last_alfen_alert', 'timestamp') | float(0) > 1800 }}
     action:
       - service: input_datetime.set_datetime
         target:
@@ -320,12 +312,7 @@ automation:
     condition:
       - condition: template
         value_template: >
-          {% set last = states('input_datetime.last_alfen_alert') %}
-          {% if last in ['unknown', 'unavailable', 'none'] %}
-            false
-          {% else %}
-            {{ (now() - strptime(last, '%Y-%m-%d %H:%M:%S')).total_seconds() < 3600 }}
-          {% endif %}
+          {{ as_timestamp(now()) - state_attr('input_datetime.last_alfen_alert', 'timestamp') | float(0) < 3600 }}
     action:
       - service: !secret notify_target
         data:
@@ -339,11 +326,10 @@ automation:
   # WATCHDOG 3 — Nord Pool price data freshness
   # ─────────────────────────────────────────────────────────────────────────────
   - id: watchdog_nordpool_stale_prices
-    alias: "Watchdog: Nord Pool prices are stale"
+    alias: "Watchdog: Nord Pool prices are missing"
     description: >
-      Checks every hour at :15 whether the Nord Pool price sensor has been
-      updated within the last 90 minutes. Stale prices could cause automations
-      to act on wrong data. Cooldown: notifies at most once per 2 hours.
+      Checks every hour at :15 whether a published price is loaded for the
+      current hour. Cooldown: notifies at most once per 2 hours.
 
       DST NOTE: This time_pattern trigger fires every hour at :15 local time.
       On DST transition days (last Sunday March/October NL), HA may skip or
@@ -354,20 +340,10 @@ automation:
     condition:
       - condition: template
         value_template: >
-          {% if states('sensor.nord_pool_nl_current_price') in ['unavailable', 'unknown'] %}
-            true
-          {% else %}
-            {% set age = (now() - states.sensor.nord_pool_nl_current_price.last_updated).total_seconds() %}
-            {{ age > 5400 }}
-          {% endif %}
+          {{ states('sensor.price_freshness_ok') != 'true' }}
       - condition: template
         value_template: >
-          {% set last = states('input_datetime.last_stale_price_notification') %}
-          {% if last in ['unknown', 'unavailable', 'none'] %}
-            true
-          {% else %}
-            {{ (now() - strptime(last, '%Y-%m-%d %H:%M:%S')).total_seconds() > 7200 }}
-          {% endif %}
+          {{ as_timestamp(now()) - state_attr('input_datetime.last_stale_price_notification', 'timestamp') | float(0) > 7200 }}
     action:
       - service: input_datetime.set_datetime
         target:
@@ -379,12 +355,12 @@ automation:
           entity_id: input_text.system_last_alert
         data:
           value: >
-            {{ now().strftime('%H:%M') }} ⚠️ Nord Pool prices are stale
+            {{ now().strftime('%H:%M') }} ⚠️ Nord Pool prices are missing
       - service: !secret notify_target
         data:
-          title: "⚠️ Nord Pool prices are stale"
+          title: "⚠️ Nord Pool prices are missing"
           message: >
-            Energy prices are more than 90 minutes old.
+            There is no Nord Pool price for the current hour.
             Price-driven automations are temporarily paused.
 
             Possible causes:

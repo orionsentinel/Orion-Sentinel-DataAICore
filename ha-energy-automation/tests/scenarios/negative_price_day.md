@@ -20,7 +20,7 @@ Spot price drops below zero (common in NL on sunny, windy Sundays with low deman
 **Expected:**
 - `binary_sensor.is_negative_price = on`
 - `price_negative_alert_debounced` automation triggers
-- Mobile notification sent: "Negatieve energieprijs!" with price details
+- Mobile notification sent: "Negative energy price!" with price details
 - `input_boolean.negative_price_notified = on`
 
 **Verify:**

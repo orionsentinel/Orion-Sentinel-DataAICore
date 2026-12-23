@@ -39,18 +39,9 @@ All EV charging decisions use the Alfen power sensor as the primary signal. Tesl
 
 | File | Description |
 |---|---|
-| `packages/00_secrets_template.yaml` | Template for secrets.yaml |
-| `packages/01_system_watchdogs.yaml` | Modbus/Alfen/price freshness watchdogs |
-| `packages/02_energy_prices.yaml` | Nord Pool sensors, all-in price, AIO schedules |
-| `packages/03_solaredge.yaml` | Modbus template sensors with availability guards |
-| `packages/04_battery_state_machine.yaml` | **Single writer** state machine — sole Modbus writer |
-| `packages/05_battery_automations.yaml` | Rules → input_select only (never direct Modbus) |
-| `packages/06_alfen_ev_charging.yaml` | Flash-safe EV control, SOC-optional |
-| `packages/07_appliances.yaml` | Washer/dishwasher/dryer overnight scheduling |
-| `packages/08_solar_forecast.yaml` | Forecast.Solar integration, grid-charge decisions |
+| `secrets.yaml.template` | Template for `/config/secrets.yaml` |
+| `packages/` | One file per topic; [docs/SETUP.md](docs/SETUP.md) lists which ones you need |
 | `dashboards/energy_dashboard.yaml` | Full Lovelace dashboard |
-| `scripts/battery_mode_override.yaml` | Manual battery force scripts |
-| `scripts/alfen_session_manager.yaml` | Alfen Login/Logout session scripts |
 | `docs/SETUP.md` | Complete 14-step setup guide |
 | `docs/MODBUS_PROXY.md` | WiFi Modbus deprecation + solutions |
 | `docs/ALFEN_WARNING.md` | Flash wear danger + session lock |
@@ -75,12 +66,12 @@ homeassistant:
   packages: !include_dir_named packages
 ```
 
-Copy the `packages/` directory to `/config/packages/`.
+Copy the packages you need to `/config/packages/` (list in [docs/SETUP.md](docs/SETUP.md)).
 
 ### Step 3: Create `secrets.yaml`
 
 ```bash
-cp packages/00_secrets_template.yaml /config/secrets.yaml
+cp secrets.yaml.template /config/secrets.yaml
 # Edit /config/secrets.yaml with your actual values
 ```
 
@@ -102,13 +93,10 @@ Rule automations → input_select.battery_desired_mode → Mode Executor → Mod
 
 ---
 
-## Frank Energie vs Tibber vs Nord Pool
+## Which supplier?
 
-| Provider | This repo | Notes |
-|---|---|---|
-| **Frank Energie** (HACS) | Replace `sensor.nord_pool_nl_current_price` with Frank entity | Frank prices are all-in — remove tax formula |
-| **Tibber** (official) | Replace with Tibber price entity | Use `sensor.tibber_price_current` |
-| **Nord Pool** (official HA) | ✅ Used by default | Must add taxes via template (done in `02_energy_prices.yaml`) |
+Nord Pool is the price source for every dynamic contract. Enter your supplier's markup and the
+energy tax on the dashboard (tab **System**).
 
 ---
 
@@ -117,11 +105,9 @@ Rule automations → input_select.battery_desired_mode → Mode Executor → Mod
 | Integration | Purpose |
 |---|---|
 | SolarEdge Modbus Multi | Inverter + battery Modbus control |
-| AIO Energy Management | Cheapest/most expensive hour scheduling |
 | alfen_wallbox (leeyuentuen) | Alfen Eve control |
-| Mushroom Cards (frontend) | Dashboard cards |
-| ApexCharts Card (frontend) | Price chart |
-| Mini Graph Card (frontend) | Power history |
+
+The dashboards use only built-in cards.
 
 ---
 
@@ -134,8 +120,6 @@ Rule automations → input_select.battery_desired_mode → Mode Executor → Mod
 - [ ] Install HomeWizard Energy integration
 - [ ] Install and configure SolarEdge Modbus Multi (HACS)
 - [ ] Install and configure Alfen EV Wallbox (HACS)
-- [ ] Install HACS frontend cards (Mushroom, ApexCharts, Mini Graph Card)
-- [ ] Install AIO Energy Management (HACS)
 - [ ] Replace appliance placeholder entities (`grep -r "← replace" packages/`)
 - [ ] Add dashboard from `dashboards/energy_dashboard.yaml`
 - [ ] Verify no YAML errors: Settings → System → Logs

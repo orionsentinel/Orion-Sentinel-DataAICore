@@ -4,7 +4,11 @@
 # Smart appliance scheduling: washer, dishwasher, dryer
 #
 # Strategy: run appliances during the cheapest 4-hour overnight window
-# (binary_sensor.cheapest_4h_overnight from AIO Energy Management).
+# (binary_sensor.cheapest_4h_overnight from 02_energy_prices.yaml: the cheapest 4 hours in a row
+# between 20:00 and 08:00).
+#
+# A smart plug only starts the washing machine if the machine resumes its program when
+# power returns. Test that once by hand.
 #
 # ALL automations check input_boolean.energy_automation_enabled (kill switch).
 # When kill switch is off, NO appliance notifications are sent.
@@ -19,19 +23,16 @@ input_boolean:
   washer_overnight_queued:
     name: "Washing machine: scheduled overnight"
     icon: mdi:washing-machine
-    initial: false
     # Set to true via dashboard or automation to queue washer for overnight run.
 
   dishwasher_overnight_queued:
     name: "Dishwasher: scheduled overnight"
     icon: mdi:dishwasher
-    initial: false
     # Set to true via dashboard or automation to queue dishwasher for overnight run.
 
   dryer_overnight_queued:
     name: "Dryer: scheduled overnight"
     icon: mdi:tumble-dryer
-    initial: false
     # Set to true via dashboard or automation to queue dryer for overnight run.
 
 # ── Appliance automations ──────────────────────────────────────────────────────
@@ -42,7 +43,7 @@ automation:
   - id: washer_start_cheap_window
     alias: "Washing machine: start during cheapest hours"
     description: >
-      Starts the washer when the cheapest overnight window begins (AIO binary sensor).
+      Starts the washer when the cheapest overnight window begins (binary_sensor.cheapest_4h_overnight).
       Only if washer_overnight_queued is on and time is between 20:00-08:00.
       Kill switch required.
     trigger:
@@ -76,91 +77,7 @@ automation:
             tag: washer_started
     mode: single
 
-  # ─────────────────────────────────────────────────────────────────────────────
-  # Dishwasher: start during cheapest window
-  # ─────────────────────────────────────────────────────────────────────────────
-  - id: dishwasher_start_cheap_window
-    alias: "Dishwasher: start during cheapest hours"
-    description: >
-      Starts the dishwasher when the cheapest overnight window begins.
-      Only if dishwasher_overnight_queued is on and time is between 20:00-08:00.
-      Kill switch required.
-    trigger:
-      - platform: state
-        entity_id: binary_sensor.cheapest_4h_overnight
-        to: "on"
-    condition:
-      - condition: state
-        entity_id: input_boolean.energy_automation_enabled
-        state: "on"
-      - condition: state
-        entity_id: input_boolean.dishwasher_overnight_queued
-        state: "on"
-      - condition: time
-        after: "20:00:00"
-        before: "08:00:00"
-    action:
-      - service: input_boolean.turn_off
-        target:
-          entity_id: input_boolean.dishwasher_overnight_queued
-      - service: switch.turn_on
-        target:
-          entity_id: switch.dishwasher_smart_plug  # ← replace with your dishwasher switch entity
-      - service: !secret notify_target
-        data:
-          title: "🍽️ Dishwasher started"
-          message: >
-            Dishwasher started during cheapest hour.
-            Power price: {{ states('sensor.energy_price_all_in') | float(0) | round(3) }} €/kWh
-          data:
-            tag: dishwasher_started
-    mode: single
-
-  # ─────────────────────────────────────────────────────────────────────────────
-  # Dryer: start 2 hours after cheapest window (washer first, dryer follows)
-  # ─────────────────────────────────────────────────────────────────────────────
-  - id: dryer_start_after_washer
-    alias: "Dryer: start 2 hours after cheapest hours"
-    description: >
-      Starts the dryer 2 hours after the cheapest window begins.
-      This gives the washer time to finish first.
-      Only if dryer_overnight_queued is on.
-      Kill switch required.
-    trigger:
-      - platform: state
-        entity_id: binary_sensor.cheapest_4h_overnight
-        to: "on"
-    condition:
-      - condition: state
-        entity_id: input_boolean.energy_automation_enabled
-        state: "on"
-      - condition: state
-        entity_id: input_boolean.dryer_overnight_queued
-        state: "on"
-      - condition: time
-        after: "20:00:00"
-        before: "06:00:00"
-    action:
-      - delay: "02:00:00"
-      - condition: state
-        entity_id: input_boolean.energy_automation_enabled
-        state: "on"
-        # Re-check kill switch after delay.
-      - service: input_boolean.turn_off
-        target:
-          entity_id: input_boolean.dryer_overnight_queued
-      - service: switch.turn_on
-        target:
-          entity_id: switch.dryer_smart_plug  # ← replace with your dryer switch entity
-      - service: !secret notify_target
-        data:
-          title: "💨 Dryer started"
-          message: >
-            Dryer started (2 hours after washing machine).
-            Power price: {{ states('sensor.energy_price_all_in') | float(0) | round(3) }} €/kWh
-          data:
-            tag: dryer_started
-    mode: single
+  # The dishwasher and dryer are started by 13_appliances_cloud.yaml.
 
   # ─────────────────────────────────────────────────────────────────────────────
   # Morning reset: clear all overnight queues at 09:00
@@ -205,17 +122,16 @@ automation:
              and not is_state('input_boolean.dishwasher_overnight_queued', 'on')
              and not is_state('input_boolean.dryer_overnight_queued', 'on') }}
       - condition: template
-        value_template: "{{ states('sensor.price_freshness_ok') == 'true' }}"
+        value_template: "{{ has_value('sensor.cheapest_4h_overnight_start') }}"
     action:
       - service: !secret notify_target
         data:
           title: "🌙 Schedule cheapest hours"
           message: >
-            Cheapest hours tonight active from AIO.
+            Cheapest 4 hours tonight start at {{ as_timestamp(states('sensor.cheapest_4h_overnight_start')) | timestamp_custom('%H:%M') }}.
             Do you want to schedule appliances?
 
             Price now: {{ states('sensor.energy_price_all_in') | float(0) | round(3) }} €/kWh
-            Cheapest: {{ states('sensor.today_price_min') | float(0) | round(3) }} €/kWh (spot)
           data:
             tag: appliance_prompt
             actions:

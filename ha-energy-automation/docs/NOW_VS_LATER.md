@@ -11,22 +11,22 @@ What you can use **immediately** (before battery install) vs what requires **the
 | Nord Pool price sensors | `02_energy_prices.yaml` | ✅ Works now |
 | All-in price template (`sensor.energy_price_all_in`) | `02_energy_prices.yaml` | ✅ Works now |
 | Price freshness guard (`sensor.price_freshness_ok`) | `02_energy_prices.yaml` | ✅ Works now |
-| AIO Energy Management schedules (cheapest 4h, 6h, most expensive 4h) | `02_energy_prices.yaml` | ✅ Works now |
+| Cheapest 4 hours overnight | `02_energy_prices.yaml` | ✅ Works now |
 | Price helpers (input_number, input_boolean) | `02_energy_prices.yaml` | ✅ Works now |
 | Negative price alert | `02_energy_prices.yaml` | ✅ Works now |
-| SolarEdge inverter production sensors | `03_solaredge.yaml` | ✅ Works now (Modbus required) |
-| Grid power/import/export sensors | `03_solaredge.yaml` | ✅ Works now (P1 + Modbus) |
-| House consumption sensors | `03_solaredge.yaml` | ✅ Works now |
-| `binary_sensor.solar_producing` | `03_solaredge.yaml` | ✅ Works now |
-| `binary_sensor.exporting_to_grid` | `03_solaredge.yaml` | ✅ Works now |
-| `binary_sensor.modbus_available` | `03_solaredge.yaml` | ✅ Works now |
-| Utility meters (daily/monthly solar, grid) | `03_solaredge.yaml` | ✅ Works now |
+| SolarEdge inverter production sensors | `04_solaredge.yaml` | ✅ Works now (Modbus required) |
+| Grid power/import/export sensors | `04_solaredge.yaml` | ✅ Works now (P1 + Modbus) |
+| House consumption sensors | `04_solaredge.yaml` | ✅ Works now |
+| `binary_sensor.solar_producing` | `04_solaredge.yaml` | ✅ Works now |
+| `binary_sensor.exporting_to_grid` | `04_solaredge.yaml` | ✅ Works now |
+| `binary_sensor.modbus_available` | `04_solaredge.yaml` | ✅ Works now |
+| Utility meters (daily/monthly solar, grid) | `04_solaredge.yaml` | ✅ Works now |
 | System watchdogs (Modbus, Alfen, price) | `01_system_watchdogs.yaml` | ✅ Works now |
-| Battery mode input_select (safe dummy) | `04_battery_state_machine.yaml` | ✅ Safe now (executor guards availability) |
-| EV smart charging (Alfen) | `06_alfen_ev_charging.yaml` | ✅ Works now |
-| Appliance scheduling | `07_appliances.yaml` | ✅ Works now |
-| Solar forecast sensors | `08_solar_forecast.yaml` | ✅ Works now (Forecast.Solar required) |
-| Daily grid charge permission (13:30) | `05_battery_automations.yaml` | ⚠️ Runs but has no effect without battery |
+| Battery mode input_select (safe dummy) | `05_battery_state_machine.yaml` | ✅ Safe now (executor guards availability) |
+| EV smart charging (Alfen) | `07_alfen_ev_charging.yaml` | ✅ Works now |
+| Appliance scheduling | `08_appliances.yaml` | ✅ Works now |
+| Solar forecast sensors | `09_solar_forecast.yaml` | ✅ Works now (Forecast.Solar required) |
+| Daily grid charge permission (13:30) | `06_battery_automations.yaml` | ⚠️ Runs but has no effect without battery |
 | Energy dashboard | `dashboards/energy_dashboard.yaml` | ✅ Battery cards show "unavailable" — OK |
 
 ---
@@ -35,18 +35,18 @@ What you can use **immediately** (before battery install) vs what requires **the
 
 | Feature | Package | Requires |
 |---|---|---|
-| Battery template sensors (`battery_soc_pct`, `battery_power_w`, etc.) | `03_solaredge.yaml` | `solaredge_b1_*` Modbus entities |
-| `binary_sensor.battery_available` = true | `03_solaredge.yaml` | `solaredge_b1_state_of_energy` available |
-| `binary_sensor.battery_low` | `03_solaredge.yaml` | `solaredge_b1_state_of_energy` |
-| `binary_sensor.battery_charging/discharging` | `03_solaredge.yaml` | `solaredge_b1_dc_power` |
-| Mode Executor actually writes to Modbus | `04_battery_state_machine.yaml` | `battery_available = on` |
-| Battery rules write to Modbus (all rules) | `05_battery_automations.yaml` | Battery available |
-| GRID_CHARGE, PEAK_DISCHARGE modes | `04_battery_state_machine.yaml` | Battery + storage controls |
-| HOLD mode (EV hold) | `04_battery_state_machine.yaml` | Battery + storage controls |
-| Manual force scripts | `scripts/battery_mode_override.yaml` | Battery available |
-| `battery_energy_remaining_kwh` | `03_solaredge.yaml` | `solaredge_b1_state_of_energy` |
-| `battery_grid_topup_needed_kwh` | `08_solar_forecast.yaml` | `battery_energy_remaining_kwh` |
-| `binary_sensor.battery_will_fill_naturally` | `08_solar_forecast.yaml` | Battery entities |
+| Battery template sensors (`battery_soc_pct`, `battery_power_w`, etc.) | `04_solaredge.yaml` | `solaredge_b1_*` Modbus entities |
+| `binary_sensor.battery_hardware_available` = true | `04_solaredge.yaml` | `solaredge_b1_state_of_energy` available |
+| `binary_sensor.battery_low` | `04_solaredge.yaml` | `solaredge_b1_state_of_energy` |
+| `binary_sensor.battery_charging/discharging` | `04_solaredge.yaml` | `solaredge_b1_dc_power` |
+| Mode Executor actually writes to Modbus | `05_battery_state_machine.yaml` | `battery_available = on` |
+| Battery rules write to Modbus (all rules) | `06_battery_automations.yaml` | Battery available |
+| GRID_CHARGE, PEAK_DISCHARGE modes | `05_battery_state_machine.yaml` | Battery + storage controls |
+| HOLD mode (EV hold) | `05_battery_state_machine.yaml` | Battery + storage controls |
+| Manual force scripts | `packages/16_battery_manual_control.yaml` | Battery available |
+| `battery_energy_remaining_kwh` | `04_solaredge.yaml` | `solaredge_b1_state_of_energy` |
+| `battery_grid_topup_needed_kwh` | `09_solar_forecast.yaml` | `battery_energy_remaining_kwh` |
+| `binary_sensor.battery_will_fill_naturally` | `09_solar_forecast.yaml` | Battery entities |
 
 ---
 
@@ -68,7 +68,7 @@ These entities exist in the YAML files and are intentionally unavailable until h
 - `sensor.battery_power_w`
 - `sensor.battery_energy_remaining_kwh`
 - `sensor.battery_status`
-- `binary_sensor.battery_available` ← becomes `on` when battery entities appear
+- `binary_sensor.battery_hardware_available` ← becomes `on` when battery entities appear
 - `binary_sensor.battery_low`
 - `binary_sensor.battery_charging`
 - `binary_sensor.battery_discharging`
@@ -97,15 +97,15 @@ During installation:
 - [ ] Enable **"Read battery data"** and **"Enable storage control"**
 - [ ] Restart HA (Settings → System → Restart)
 - [ ] Verify `sensor.solaredge_b1_state_of_energy` appears (battery SOC)
-- [ ] Verify `binary_sensor.battery_available` shows `on`
+- [ ] Verify `binary_sensor.battery_hardware_available` shows `on`
 - [ ] Verify `select.solaredge_i1_storage_control_mode` appears
 
 ### Battery Control Verification (Week 1)
 
 - [ ] Call `script.reset_battery_to_self_consumption` via Developer Tools → Services
 - [ ] Verify `select.solaredge_i1_storage_default_mode` changes to "Maximize Self Consumption"
-- [ ] Restart HA and verify `automation.battery_startup_init` fires (check logbook)
-- [ ] Verify `input_text.battery_last_action` gets updated on HA restart
+- [ ] Set "AC Charge Policy" to "Always Allowed" (needed to charge from the grid)
+- [ ] Check that `select.solaredge_i1_storage_command_mode` follows each mode
 - [ ] Manually test `script.force_battery_charge_from_grid` (set duration: 15 min)
 - [ ] Verify `input_select.battery_desired_mode` shows `FORCE_CHARGE` during test
 - [ ] Verify it automatically resets to `SELF_CONSUME` after 15 minutes

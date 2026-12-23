@@ -50,7 +50,7 @@ The watchdog automation in `01_system_watchdogs.yaml` detects session loss (via 
 
 ### How to Switch Between HA and the App
 
-**Option A: Use the scripts in `scripts/alfen_session_manager.yaml`**
+**Option A: Use the scripts in `packages/17_alfen_session.yaml`**
 
 Before opening the app:
 1. Call script `alfen_release_session` — this logs out from the HA integration
@@ -99,8 +99,8 @@ Before making any changes to EV charging automation:
 | Entity | Safe to use frequently? | Notes |
 |---|---|---|
 | `switch.alfen_wallbox_availability_manager` | ✅ Yes | On/off control, no flash wear |
-| `sensor.alfen_wallbox_active_power_total` | ✅ Yes | Read-only, no flash |
-| `sensor.alfen_wallbox_status` | ✅ Yes | Read-only, no flash |
+| `sensor.alfen_wallbox_active_power_total_socket_1` | ✅ Yes | Read-only, no flash |
+| `sensor.alfen_wallbox_status_code_socket_1` | ✅ Yes | Read-only, no flash |
 | `binary_sensor.alfen_wallbox_https_api_login_status` | ✅ Yes | Read-only |
 | `number.alfen_wallbox_max_station_current` | ⚠️ Very carefully | Flash write — max 1x/15min |
 | `number.alfen_wallbox_max_socket_current` | ⚠️ Very carefully | Flash write — max 1x/15min |
