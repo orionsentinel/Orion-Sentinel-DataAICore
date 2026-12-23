@@ -1,0 +1,502 @@
+---
+# 14_battery_simulation.yaml
+# "What if I had a home battery and a dynamic contract?" - calculated only from
+# your own meter readings and published Nord Pool prices.
+#
+# Standalone: needs no other package from this repo, and controls no hardware.
+# Requires Home Assistant 2024.12+ and the official Nord Pool integration (area NL).
+# Install and set up: docs/BATTERY_SIMULATION.md
+#
+# DATA RULE: no measured value is ever replaced by a default or an estimate. If a
+# meter or price is missing, that period is left out of every total and reported
+# in sensor.battery_sim_minutes_not_counted.
+
+input_text:
+  battery_sim_import_entity:
+    name: "Grid import counter (entity ID)"
+    max: 255
+    icon: mdi:transmission-tower-import
+  battery_sim_export_entity:
+    name: "Grid export counter (entity ID)"
+    max: 255
+    icon: mdi:transmission-tower-export
+  battery_sim_solar_entity:
+    name: "Solar production counter (entity ID)"
+    max: 255
+    icon: mdi:solar-power
+
+# No `initial:` on purpose: it would overwrite your values at every restart.
+input_number:
+  battery_sim_capacity:
+    name: "Battery usable capacity"
+    min: 0
+    max: 30
+    step: 0.1
+    mode: box
+    unit_of_measurement: "kWh"
+    icon: mdi:battery-high
+  battery_sim_power:
+    name: "Battery max power"
+    min: 0
+    max: 15
+    step: 0.1
+    mode: box
+    unit_of_measurement: "kW"
+    icon: mdi:flash
+  battery_sim_efficiency:
+    name: "Battery round-trip efficiency"
+    min: 0
+    max: 100
+    step: 1
+    mode: box
+    unit_of_measurement: "%"
+    icon: mdi:sync
+  battery_sim_energy_tax:
+    name: "Energy tax (incl. VAT)"
+    min: 0
+    max: 0.5
+    step: 0.00001
+    mode: box
+    unit_of_measurement: "EUR/kWh"
+    icon: mdi:bank
+  battery_sim_import_markup:
+    name: "Supplier markup on import (incl. VAT)"
+    min: 0
+    max: 0.2
+    step: 0.00001
+    mode: box
+    unit_of_measurement: "EUR/kWh"
+    icon: mdi:cash-plus
+  battery_sim_export_adjustment:
+    name: "Export: supplier bonus (+) or fee (-)"
+    min: -0.3
+    max: 0.3
+    step: 0.00001
+    mode: box
+    unit_of_measurement: "EUR/kWh"
+    icon: mdi:cash-minus
+
+input_boolean:
+  battery_sim_enabled:
+    name: "Settings are correct - run simulation"
+    icon: mdi:play-circle
+
+input_button:
+  battery_sim_reset:
+    name: "Battery simulation: clear totals"
+    icon: mdi:restart
+
+script:
+  battery_sim_reset_all:
+    alias: "Battery simulation: reset all totals"
+    icon: mdi:restart
+    sequence:
+      - action: input_button.press
+        target:
+          entity_id: input_button.battery_sim_reset
+      - delay: "00:00:03"
+      - action: utility_meter.calibrate
+        target:
+          entity_id:
+            - sensor.battery_sim_daily_solar
+            - sensor.battery_sim_daily_consumption
+            - sensor.battery_sim_daily_import
+            - sensor.battery_sim_daily_export
+            - sensor.battery_sim_daily_import_with_battery
+            - sensor.battery_sim_daily_export_with_battery
+            - sensor.battery_sim_daily_cost
+            - sensor.battery_sim_daily_cost_with_battery
+            - sensor.battery_sim_daily_saving
+            - sensor.battery_sim_monthly_solar
+            - sensor.battery_sim_monthly_consumption
+            - sensor.battery_sim_monthly_import
+            - sensor.battery_sim_monthly_export
+            - sensor.battery_sim_monthly_import_with_battery
+            - sensor.battery_sim_monthly_export_with_battery
+            - sensor.battery_sim_monthly_cost
+            - sensor.battery_sim_monthly_cost_with_battery
+            - sensor.battery_sim_monthly_saving
+        data:
+          value: "0"
+
+template:
+  # Published day-ahead prices for today, from the official Nord Pool integration.
+  # Runs at second 30 so the 00:00:00 step below still sees the previous day's prices.
+  - triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: event_template_reloaded
+      - trigger: time_pattern
+        minutes: "/5"
+        seconds: 30
+    conditions:
+      - "{{ state_attr('sensor.battery_sim_prices', 'day') != now().date() | string }}"
+      - "{{ integration_entities('nordpool') | count > 0 }}"
+    actions:
+      - action: nordpool.get_prices_for_date
+        data:
+          config_entry: "{{ config_entry_id(integration_entities('nordpool') | first) }}"
+          date: "{{ now().date() }}"
+          areas: NL
+          currency: EUR
+        response_variable: published
+      - condition: "{{ published.NL | count > 0 }}"
+    sensor:
+      - name: "Battery sim prices"
+        unique_id: battery_sim_prices
+        icon: mdi:calendar-clock
+        state: "{{ published.NL | count }}"
+        attributes:
+          day: "{{ now().date() | string }}"
+          # [start, end, EUR/kWh excl. VAT]; Nord Pool publishes EUR/MWh
+          prices: >
+            {% set ns = namespace(out=[]) %}
+            {% for p in published.NL %}
+              {% set ns.out = ns.out + [[as_timestamp(p.start) | int, as_timestamp(p.end) | int, (p.price / 1000) | round(5)]] %}
+            {% endfor %}
+            {{ ns.out }}
+
+  # Engine: every 5 minutes, take what your meters really counted and replay it
+  # with a battery.
+  - triggers:
+      - trigger: time_pattern
+        minutes: "/5"
+        seconds: 0
+      - trigger: state
+        entity_id: input_button.battery_sim_reset
+        id: reset
+    variables:
+      step: >
+        {% set me = 'sensor.battery_sim_engine' %}
+        {% set reset = trigger.id == 'reset' %}
+        {% set keys = ['solar', 'import', 'export', 'sim_import', 'sim_export', 'cost', 'sim_cost', 'missed_min', 'counted_min'] %}
+        {% set t = namespace(v={}) %}
+        {% for k in keys %}
+          {% set t.v = dict(t.v, **{k: 0 if reset else state_attr(me, k) | float(0)}) %}
+        {% endfor %}
+        {% set soc = 0 if reset else state_attr(me, 'soc_kwh') | float(0) %}
+        {% set ts = as_timestamp(now()) %}
+
+        {# --- read the real counters; none = not readable --- #}
+        {% set factor = {'Wh': 0.001, 'kWh': 1, 'MWh': 1000} %}
+        {% set m = namespace(v={}, bad=[]) %}
+        {% for k in ['import', 'export', 'solar'] %}
+          {% set r = namespace(sum=0, ok=true) %}
+          {% set ids = states('input_text.battery_sim_' ~ k ~ '_entity').split(',') | map('trim') | list %}
+          {% for e in ids %}
+            {% set u = state_attr(e, 'unit_of_measurement') if '.' in e else none %}
+            {% if u in factor and is_number(states(e)) %}
+              {% set r.sum = r.sum + states(e) | float * factor[u] %}
+            {% else %}
+              {% set r.ok = false %}
+            {% endif %}
+          {% endfor %}
+          {% set m.v = dict(m.v, **{k: r.sum if r.ok else none}) %}
+          {% if not r.ok %}{% set m.bad = m.bad + [k] %}{% endif %}
+        {% endfor %}
+
+        {% set cap = states('input_number.battery_sim_capacity') | float(0) %}
+        {% set kw = states('input_number.battery_sim_power') | float(0) %}
+        {% set eff = states('input_number.battery_sim_efficiency') | float(0) / 100 %}
+        {% set tax = states('input_number.battery_sim_energy_tax') | float(0) %}
+        {% set markup = states('input_number.battery_sim_import_markup') | float(0) %}
+        {% set adj = states('input_number.battery_sim_export_adjustment') | float(0) %}
+        {% set enabled = is_state('input_boolean.battery_sim_enabled', 'on') and cap > 0 and kw > 0 and eff > 0 and tax > 0 %}
+
+        {% set last = none if reset else state_attr(me, 'last') %}
+        {% set base = dict(m.v, ts=ts) if enabled and not m.bad else none %}
+        {% set out = namespace(status='', live={}) %}
+
+        {% if not enabled %}
+          {% set out.status = 'setup_needed' %}
+        {% elif m.bad %}
+          {% set out.status = 'no_data: ' ~ m.bad | join(', ') %}
+          {% set base = last %}
+        {% elif last is none %}
+          {% set out.status = 'started' %}
+        {% else %}
+          {% set h = (ts - last.ts) / 3600 %}
+          {% set mid = (ts + last.ts) / 2 %}
+          {% set d_imp = m.v['import'] - last['import'] %}
+          {% set d_exp = m.v['export'] - last['export'] %}
+          {% set d_sol = m.v['solar'] - last['solar'] %}
+          {% set day = state_attr('sensor.battery_sim_prices', 'prices') or [] %}
+          {% set p = namespace(spot=none) %}
+          {% for a in day %}
+            {% if a[0] <= mid < a[1] %}{% set p.spot = a[2] %}{% endif %}
+          {% endfor %}
+          {% if h > 0.26 or [d_imp, d_exp, d_sol] | min < 0 or p.spot is none %}
+            {# Too long a gap, a counter reset, or no published price: do not guess #}
+            {% set out.status = 'no_data: price' if p.spot is none else 'gap_skipped' %}
+            {% set t.v = dict(t.v, missed_min=t.v.missed_min + h * 60) %}
+          {% else %}
+            {% set buy = p.spot * 1.21 + markup + tax %}
+            {% set sell = p.spot + adj %}
+            {% set e1 = eff ** 0.5 %}
+            {% set limit = kw * h %}
+
+            {# --- battery rule: uses only prices already published at that moment --- #}
+            {% set all = day | map(attribute=2) | sort %}
+            {% set later = day | selectattr(0, 'gt', mid) | map(attribute=2) | sort(reverse=true) | list %}
+            {% set top = later[:[later | count // 4, 1] | max] %}
+            {% set peak = (top | sum / top | count) * 1.21 + markup + tax if top else none %}
+            {% set grid_charge = p.spot <= all[all | count // 4] and peak is not none and buy < peak * eff %}
+
+            {% set room = [cap - soc, 0] | max / e1 %}
+            {% set charge = [limit, room] | min if grid_charge else [limit, room, d_exp] | min %}
+            {% set from_sun = [charge, d_exp] | min %}
+            {% set discharge = 0 if grid_charge else [limit - charge, d_imp, (soc + charge * e1) * e1] | min %}
+            {% set soc = [soc + charge * e1 - discharge / e1, 0] | max %}
+            {% set s_imp = d_imp + charge - from_sun - discharge %}
+            {% set s_exp = d_exp - from_sun %}
+
+            {% set t.v = {
+              'solar': t.v.solar + d_sol,
+              'import': t.v['import'] + d_imp,
+              'export': t.v['export'] + d_exp,
+              'sim_import': t.v.sim_import + s_imp,
+              'sim_export': t.v.sim_export + s_exp,
+              'cost': t.v.cost + d_imp * buy - d_exp * sell,
+              'sim_cost': t.v.sim_cost + s_imp * buy - s_exp * sell,
+              'missed_min': t.v.missed_min,
+              'counted_min': t.v.counted_min + h * 60} %}
+            {% set out.status = 'charging_from_grid' if grid_charge and charge > 0 else 'charging_from_solar' if charge > discharge else 'discharging' if discharge > 0 else 'idle' %}
+            {% set out.live = {
+              'spot': p.spot, 'buy': buy, 'sell': sell,
+              'solar_w': d_sol / h * 1000,
+              'home_w': (d_sol + d_imp - d_exp) / h * 1000,
+              'grid_w': (d_imp - d_exp) / h * 1000,
+              'sim_grid_w': (s_imp - s_exp) / h * 1000,
+              'battery_w': (charge - discharge) / h * 1000} %}
+          {% endif %}
+        {% endif %}
+        {{ dict(t.v, soc_kwh=soc, last=base, status=out.status, live=out.live) }}
+    sensor:
+      - name: "Battery sim engine"
+        unique_id: battery_sim_engine
+        icon: mdi:battery-sync
+        state: "{{ step.status }}"
+        attributes:
+          solar: "{{ step['solar'] }}"
+          import: "{{ step['import'] }}"
+          export: "{{ step['export'] }}"
+          sim_import: "{{ step['sim_import'] }}"
+          sim_export: "{{ step['sim_export'] }}"
+          cost: "{{ step['cost'] }}"
+          sim_cost: "{{ step['sim_cost'] }}"
+          missed_min: "{{ step['missed_min'] }}"
+          counted_min: "{{ step['counted_min'] }}"
+          soc_kwh: "{{ step['soc_kwh'] }}"
+          last: "{{ step['last'] }}"
+          live: "{{ step['live'] }}"
+
+  - sensor:
+      - name: "Battery sim total solar"
+        unique_id: battery_sim_total_solar
+        unit_of_measurement: "kWh"
+        device_class: energy
+        state_class: total
+        availability: "{{ is_number(state_attr('sensor.battery_sim_engine', 'solar')) }}"
+        state: "{{ (state_attr('sensor.battery_sim_engine', 'solar')) | round(4) }}"
+      - name: "Battery sim total consumption"
+        unique_id: battery_sim_total_consumption
+        unit_of_measurement: "kWh"
+        device_class: energy
+        state_class: total
+        availability: "{{ is_number(state_attr('sensor.battery_sim_engine', 'solar')) }}"
+        state: "{{ (state_attr('sensor.battery_sim_engine', 'solar') + state_attr('sensor.battery_sim_engine', 'import') - state_attr('sensor.battery_sim_engine', 'export')) | round(4) }}"
+      - name: "Battery sim total import"
+        unique_id: battery_sim_total_import
+        unit_of_measurement: "kWh"
+        device_class: energy
+        state_class: total
+        availability: "{{ is_number(state_attr('sensor.battery_sim_engine', 'solar')) }}"
+        state: "{{ (state_attr('sensor.battery_sim_engine', 'import')) | round(4) }}"
+      - name: "Battery sim total export"
+        unique_id: battery_sim_total_export
+        unit_of_measurement: "kWh"
+        device_class: energy
+        state_class: total
+        availability: "{{ is_number(state_attr('sensor.battery_sim_engine', 'solar')) }}"
+        state: "{{ (state_attr('sensor.battery_sim_engine', 'export')) | round(4) }}"
+      - name: "Battery sim total import with battery"
+        unique_id: battery_sim_total_import_with_battery
+        unit_of_measurement: "kWh"
+        device_class: energy
+        state_class: total
+        availability: "{{ is_number(state_attr('sensor.battery_sim_engine', 'solar')) }}"
+        state: "{{ (state_attr('sensor.battery_sim_engine', 'sim_import')) | round(4) }}"
+      - name: "Battery sim total export with battery"
+        unique_id: battery_sim_total_export_with_battery
+        unit_of_measurement: "kWh"
+        device_class: energy
+        state_class: total
+        availability: "{{ is_number(state_attr('sensor.battery_sim_engine', 'solar')) }}"
+        state: "{{ (state_attr('sensor.battery_sim_engine', 'sim_export')) | round(4) }}"
+      - name: "Battery sim total cost"
+        unique_id: battery_sim_total_cost
+        unit_of_measurement: "EUR"
+        device_class: monetary
+        state_class: total
+        availability: "{{ is_number(state_attr('sensor.battery_sim_engine', 'solar')) }}"
+        state: "{{ (state_attr('sensor.battery_sim_engine', 'cost')) | round(4) }}"
+      - name: "Battery sim total cost with battery"
+        unique_id: battery_sim_total_cost_with_battery
+        unit_of_measurement: "EUR"
+        device_class: monetary
+        state_class: total
+        availability: "{{ is_number(state_attr('sensor.battery_sim_engine', 'solar')) }}"
+        state: "{{ (state_attr('sensor.battery_sim_engine', 'sim_cost')) | round(4) }}"
+      - name: "Battery sim total saving"
+        unique_id: battery_sim_total_saving
+        unit_of_measurement: "EUR"
+        device_class: monetary
+        state_class: total
+        availability: "{{ is_number(state_attr('sensor.battery_sim_engine', 'solar')) }}"
+        state: "{{ (state_attr('sensor.battery_sim_engine', 'cost') - state_attr('sensor.battery_sim_engine', 'sim_cost')) | round(4) }}"
+      - name: "Battery sim spot price"
+        unique_id: battery_sim_spot_price
+        unit_of_measurement: "EUR/kWh"
+        state_class: measurement
+        availability: "{{ 'spot' in (state_attr('sensor.battery_sim_engine', 'live') or {}) }}"
+        state: "{{ ((state_attr('sensor.battery_sim_engine', 'live') or {}).spot) | round(4) }}"
+      - name: "Battery sim import price"
+        unique_id: battery_sim_import_price
+        unit_of_measurement: "EUR/kWh"
+        state_class: measurement
+        availability: "{{ 'buy' in (state_attr('sensor.battery_sim_engine', 'live') or {}) }}"
+        state: "{{ ((state_attr('sensor.battery_sim_engine', 'live') or {}).buy) | round(4) }}"
+      - name: "Battery sim export price"
+        unique_id: battery_sim_export_price
+        unit_of_measurement: "EUR/kWh"
+        state_class: measurement
+        availability: "{{ 'sell' in (state_attr('sensor.battery_sim_engine', 'live') or {}) }}"
+        state: "{{ ((state_attr('sensor.battery_sim_engine', 'live') or {}).sell) | round(4) }}"
+      - name: "Battery sim solar power"
+        unique_id: battery_sim_solar_power
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        availability: "{{ 'solar_w' in (state_attr('sensor.battery_sim_engine', 'live') or {}) }}"
+        state: "{{ ((state_attr('sensor.battery_sim_engine', 'live') or {}).solar_w) | round(0) }}"
+      - name: "Battery sim home power"
+        unique_id: battery_sim_home_power
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        availability: "{{ 'home_w' in (state_attr('sensor.battery_sim_engine', 'live') or {}) }}"
+        state: "{{ ((state_attr('sensor.battery_sim_engine', 'live') or {}).home_w) | round(0) }}"
+      - name: "Battery sim grid power"
+        unique_id: battery_sim_grid_power
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        availability: "{{ 'grid_w' in (state_attr('sensor.battery_sim_engine', 'live') or {}) }}"
+        state: "{{ ((state_attr('sensor.battery_sim_engine', 'live') or {}).grid_w) | round(0) }}"
+      - name: "Battery sim grid power with battery"
+        unique_id: battery_sim_grid_power_with_battery
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        availability: "{{ 'sim_grid_w' in (state_attr('sensor.battery_sim_engine', 'live') or {}) }}"
+        state: "{{ ((state_attr('sensor.battery_sim_engine', 'live') or {}).sim_grid_w) | round(0) }}"
+      - name: "Battery sim battery power"
+        unique_id: battery_sim_battery_power
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        availability: "{{ 'battery_w' in (state_attr('sensor.battery_sim_engine', 'live') or {}) }}"
+        state: "{{ ((state_attr('sensor.battery_sim_engine', 'live') or {}).battery_w) | round(0) }}"
+      - name: "Battery sim charge level"
+        unique_id: battery_sim_charge_level
+        unit_of_measurement: "%"
+        state_class: measurement
+        availability: "{{ is_number(state_attr('sensor.battery_sim_engine', 'soc_kwh')) and states('input_number.battery_sim_capacity') | float(0) > 0 }}"
+        state: "{{ (state_attr('sensor.battery_sim_engine', 'soc_kwh') / (states('input_number.battery_sim_capacity') | float(0)) * 100) | round(1) }}"
+      - name: "Battery sim minutes not counted"
+        unique_id: battery_sim_minutes_not_counted
+        unit_of_measurement: "min"
+        state_class: measurement
+        availability: "{{ is_number(state_attr('sensor.battery_sim_engine', 'missed_min')) }}"
+        state: "{{ (state_attr('sensor.battery_sim_engine', 'missed_min')) | round(0) }}"
+      - name: "Battery sim hours counted"
+        unique_id: battery_sim_hours_counted
+        unit_of_measurement: "h"
+        state_class: measurement
+        availability: "{{ is_number(state_attr('sensor.battery_sim_engine', 'counted_min')) }}"
+        state: "{{ (state_attr('sensor.battery_sim_engine', 'counted_min') / 60) | round(1) }}"
+
+utility_meter:
+  battery_sim_daily_solar:
+    source: sensor.battery_sim_total_solar
+    cycle: daily
+  battery_sim_daily_consumption:
+    source: sensor.battery_sim_total_consumption
+    cycle: daily
+    net_consumption: true
+  battery_sim_daily_import:
+    source: sensor.battery_sim_total_import
+    cycle: daily
+  battery_sim_daily_export:
+    source: sensor.battery_sim_total_export
+    cycle: daily
+  battery_sim_daily_import_with_battery:
+    source: sensor.battery_sim_total_import_with_battery
+    cycle: daily
+  battery_sim_daily_export_with_battery:
+    source: sensor.battery_sim_total_export_with_battery
+    cycle: daily
+  battery_sim_daily_cost:
+    source: sensor.battery_sim_total_cost
+    cycle: daily
+    net_consumption: true
+  battery_sim_daily_cost_with_battery:
+    source: sensor.battery_sim_total_cost_with_battery
+    cycle: daily
+    net_consumption: true
+  battery_sim_daily_saving:
+    source: sensor.battery_sim_total_saving
+    cycle: daily
+    net_consumption: true
+  battery_sim_monthly_solar:
+    source: sensor.battery_sim_total_solar
+    cycle: monthly
+  battery_sim_monthly_consumption:
+    source: sensor.battery_sim_total_consumption
+    cycle: monthly
+    net_consumption: true
+  battery_sim_monthly_import:
+    source: sensor.battery_sim_total_import
+    cycle: monthly
+  battery_sim_monthly_export:
+    source: sensor.battery_sim_total_export
+    cycle: monthly
+  battery_sim_monthly_import_with_battery:
+    source: sensor.battery_sim_total_import_with_battery
+    cycle: monthly
+  battery_sim_monthly_export_with_battery:
+    source: sensor.battery_sim_total_export_with_battery
+    cycle: monthly
+  battery_sim_monthly_cost:
+    source: sensor.battery_sim_total_cost
+    cycle: monthly
+    net_consumption: true
+  battery_sim_monthly_cost_with_battery:
+    source: sensor.battery_sim_total_cost_with_battery
+    cycle: monthly
+    net_consumption: true
+  battery_sim_monthly_saving:
+    source: sensor.battery_sim_total_saving
+    cycle: monthly
+    net_consumption: true
+
+# Adds "Battery simulation" to the sidebar, in the browser and in the mobile app.
+lovelace:
+  dashboards:
+    battery-simulation:
+      mode: yaml
+      title: "Battery simulation"
+      icon: mdi:home-battery
+      show_in_sidebar: true
+      filename: dashboards/battery_simulation.yaml

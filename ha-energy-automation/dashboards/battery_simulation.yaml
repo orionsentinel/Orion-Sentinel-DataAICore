@@ -1,0 +1,177 @@
+---
+# Loaded by packages/14_battery_simulation.yaml. Place at /config/dashboards/.
+title: "Battery simulation"
+views:
+  - title: "Results"
+    path: results
+    icon: mdi:home-battery
+    cards:
+      - type: markdown
+        content: >-
+          {% set s = states('sensor.battery_sim_engine') %}
+          {% if s == 'setup_needed' or s in ['unknown', 'unavailable'] %}
+          **Not running yet.** Open the **Setup** tab, fill in every field and switch it on.
+          {% elif s.startswith('no_data') %}
+          **Paused, missing real data ({{ s[9:] }}).** Nothing is estimated; this period is left out of the totals.
+          {% else %}
+          Battery now: **{{ s | replace('_', ' ') }}**. Based on {{ states('sensor.battery_sim_hours_counted') }} hours of your own meter data;
+          {{ states('sensor.battery_sim_minutes_not_counted') }} minutes left out because data was missing.
+          {% endif %}
+      - type: entities
+        title: "Today"
+        entities:
+          - type: section
+            label: "Your home (measured)"
+          - entity: sensor.battery_sim_daily_solar
+            name: "Solar produced"
+          - entity: sensor.battery_sim_daily_consumption
+            name: "Home consumption"
+          - entity: sensor.battery_sim_daily_import
+            name: "Grid import without battery"
+          - entity: sensor.battery_sim_daily_export
+            name: "Grid export without battery"
+          - type: section
+            label: "With battery (calculated from those readings)"
+          - entity: sensor.battery_sim_daily_import_with_battery
+            name: "Grid import with battery"
+          - entity: sensor.battery_sim_daily_export_with_battery
+            name: "Grid export with battery"
+          - type: section
+            label: "Electricity cost on a dynamic contract"
+          - entity: sensor.battery_sim_daily_cost
+            name: "Cost without battery"
+          - entity: sensor.battery_sim_daily_cost_with_battery
+            name: "Cost with battery"
+          - entity: sensor.battery_sim_daily_saving
+            name: "Battery saving"
+      - type: entities
+        title: "This month"
+        entities:
+          - type: section
+            label: "Your home (measured)"
+          - entity: sensor.battery_sim_monthly_solar
+            name: "Solar produced"
+          - entity: sensor.battery_sim_monthly_consumption
+            name: "Home consumption"
+          - entity: sensor.battery_sim_monthly_import
+            name: "Grid import without battery"
+          - entity: sensor.battery_sim_monthly_export
+            name: "Grid export without battery"
+          - type: section
+            label: "With battery (calculated from those readings)"
+          - entity: sensor.battery_sim_monthly_import_with_battery
+            name: "Grid import with battery"
+          - entity: sensor.battery_sim_monthly_export_with_battery
+            name: "Grid export with battery"
+          - type: section
+            label: "Electricity cost on a dynamic contract"
+          - entity: sensor.battery_sim_monthly_cost
+            name: "Cost without battery"
+          - entity: sensor.battery_sim_monthly_cost_with_battery
+            name: "Cost with battery"
+          - entity: sensor.battery_sim_monthly_saving
+            name: "Battery saving"
+      - type: entities
+        title: "Last 5 minutes (average)"
+        entities:
+          - entity: sensor.battery_sim_solar_power
+            name: "Solar"
+          - entity: sensor.battery_sim_home_power
+            name: "Home consumption"
+          - entity: sensor.battery_sim_grid_power
+            name: "Grid now (+ import, - export)"
+          - entity: sensor.battery_sim_grid_power_with_battery
+            name: "Grid with battery"
+          - entity: sensor.battery_sim_battery_power
+            name: "Battery (+ charging, - discharging)"
+          - entity: sensor.battery_sim_charge_level
+            name: "Battery charge level"
+          - entity: sensor.battery_sim_spot_price
+            name: "Nord Pool price (excl. VAT)"
+          - entity: sensor.battery_sim_import_price
+            name: "You pay (all-in)"
+          - entity: sensor.battery_sim_export_price
+            name: "You receive for export"
+      - type: history-graph
+        title: "Power, last 24 hours"
+        hours_to_show: 24
+        entities:
+          - entity: sensor.battery_sim_solar_power
+            name: "Solar"
+          - entity: sensor.battery_sim_home_power
+            name: "Home"
+          - entity: sensor.battery_sim_grid_power_with_battery
+            name: "Grid with battery"
+      - type: history-graph
+        title: "Price and charge level, last 24 hours"
+        hours_to_show: 24
+        entities:
+          - entity: sensor.battery_sim_import_price
+            name: "All-in price"
+          - entity: sensor.battery_sim_charge_level
+            name: "Charge level"
+      - type: statistics-graph
+        title: "Cost per day"
+        chart_type: bar
+        period: day
+        days_to_show: 30
+        stat_types:
+          - change
+        entities:
+          - entity: sensor.battery_sim_total_cost
+            name: "Without battery"
+          - entity: sensor.battery_sim_total_cost_with_battery
+            name: "With battery"
+
+  - title: "Setup"
+    path: setup
+    icon: mdi:cog
+    cards:
+      - type: entities
+        title: "1. Your meters"
+        entities:
+          - input_text.battery_sim_import_entity
+          - input_text.battery_sim_export_entity
+          - input_text.battery_sim_solar_entity
+      - type: markdown
+        title: "Counters found"
+        content: >-
+          Copy the entity ID of a **lifetime total** (not one that resets daily).
+          Separate several with a comma, for example tariff 1 and tariff 2.
+
+          {% for s in states.sensor if s.attributes.get('unit_of_measurement') in ['Wh', 'kWh', 'MWh'] and s.attributes.get('state_class') in ['total', 'total_increasing'] and 'battery_sim' not in s.entity_id %}
+
+          - `{{ s.entity_id }}`: {{ s.state }} {{ s.attributes.unit_of_measurement }} ({{ s.name }})
+          {%- else %}
+
+          None found. Add your P1 meter and solar inverter integrations first.
+          {%- endfor %}
+      - type: entities
+        title: "2. The battery"
+        entities:
+          - entity: input_number.battery_sim_capacity
+            name: "Capacity"
+          - entity: input_number.battery_sim_power
+            name: "Power"
+          - entity: input_number.battery_sim_efficiency
+            name: "Efficiency"
+      - type: entities
+        title: "3. Contract (incl. VAT)"
+        entities:
+          - entity: input_number.battery_sim_energy_tax
+            name: "Energy tax"
+          - entity: input_number.battery_sim_import_markup
+            name: "Markup"
+          - entity: input_number.battery_sim_export_adjustment
+            name: "Export +/-"
+      - type: entities
+        title: "4. Start"
+        entities:
+          - entity: input_boolean.battery_sim_enabled
+            name: "Run simulation"
+          - entity: sensor.battery_sim_engine
+            name: "Status"
+          - entity: sensor.battery_sim_prices
+            name: "Nord Pool prices loaded for today"
+          - entity: script.battery_sim_reset_all
+            name: "Reset all totals"
